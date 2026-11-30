@@ -462,6 +462,11 @@ def apply_settings(api, args, group_ids):
     wiki_groups = _with_groups(current.get("edit_wiki_post_allowed_groups"), group_ids, ("clinicians",))
     if wiki_groups:
         wanted.append(("edit_wiki_post_allowed_groups", wiki_groups))
+    # a paper is written as a wiki ("Publishing a paper"): its author makes their own post one,
+    # whatever their trust level (Discourse's default is trust level 3, which few here reach)
+    self_wiki = _with_groups(current.get("self_wiki_allowed_groups"), group_ids, ("clinicians",))
+    if self_wiki:
+        wanted.append(("self_wiki_allowed_groups", self_wiki))
 
     for name, value in wanted:
         if name in current:
