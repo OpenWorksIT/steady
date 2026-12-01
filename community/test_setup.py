@@ -771,3 +771,36 @@ class KeyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
+
+
+class SettingsTest(unittest.TestCase):
+    """The site settings step, on a stand-in for Discourse's API."""
+
+    class Api:
+        dry_run = False
+
+        def __init__(self, current):
+            self.current, self.set = current, {}
+
+        def get(self, route):
+            if route == "/admin/site_settings.json":
+                return {"site_settings": [{"setting": k, "value": v} for k, v in self.current.items()]}
+            return {}
+
+        def put(self, route, body):
+            self.set.update(body)
+
+    def test_clinicians_may_make_their_own_post_a_wiki(self):
+        # a paper is written as a wiki ("Publishing a paper"): its author makes their own post one
+        api = self.Api({"self_wiki_allowed_groups": "1|2|13", "edit_wiki_post_allowed_groups": "1|2|11"})
+        ids = {"clinicians": 41, "practice-admins": 42, "openworks": 43}
+        with redirect_stdout(io.StringIO()):
+            setup.apply_settings(api, setup.argparse.Namespace(title="Steady Community", contact_email="support@steadyapp.co.za", site_description="", forum_url=""), ids)
+        self.assertEqual(api.set.get("self_wiki_allowed_groups"), "1|2|13|41")
+        self.assertEqual(api.set.get("edit_wiki_post_allowed_groups"), "1|2|11|41")
+        # and once it's so, it's left alone
+        api = self.Api({"self_wiki_allowed_groups": "1|2|13|41"})
+        with redirect_stdout(io.StringIO()):
+            setup.apply_settings(api, setup.argparse.Namespace(title="Steady Community", contact_email="support@steadyapp.co.za", site_description="", forum_url=""), ids)
+        self.assertNotIn("self_wiki_allowed_groups", api.set)
+
