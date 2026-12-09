@@ -12,6 +12,7 @@ import '../wearable/wearable_views.dart';
 import '../widgets.dart';
 import 'assign_screen.dart';
 import 'clinician_shell.dart';
+import 'linked_patients.dart';
 import 'patient_care.dart';
 import 'radr_explain.dart';
 import 'radr_tab.dart';
@@ -233,7 +234,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> with SingleTi
             PopupMenuButton<String>(
               onSelected: _menu,
               itemBuilder: (_) => const [
-                PopupMenuItem(value: 'settings', child: ListTile(leading: Icon(Icons.tune), title: Text('Patient settings'), subtitle: Text('Stable, archive, RADR measures'))),
+                PopupMenuItem(value: 'settings', child: ListTile(leading: Icon(Icons.tune), title: Text('Patient settings'), subtitle: Text('Reminder, ID number, stable, RADR'))),
                 PopupMenuItem(value: 'pdf', child: ListTile(leading: Icon(Icons.picture_as_pdf_outlined), title: Text('PDF report'))),
                 PopupMenuItem(value: 'excel', child: ListTile(leading: Icon(Icons.table_chart_outlined), title: Text('Export to Excel'))),
                 PopupMenuItem(value: 'heidi', child: ListTile(leading: Icon(Icons.description_outlined), title: Text('Export for AI note-taking'), subtitle: Text('Text PDF for your AI scribe; only what\'s new'))),
@@ -274,6 +275,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> with SingleTi
               ),
               const SizedBox(height: 10),
             ],
+            // clinicians at other practices the patient lets see their Steady, and primary care
+            HomeSharingCard(patientId: widget.patientId, name: _name, own: !widget.shared),
             if (d.summary.deletionRequestedAt != null) ...[
               Card(
                 child: Padding(
@@ -433,7 +436,8 @@ class _AssignmentRow extends StatelessWidget {
     }
     final when = a.status == 'done'
         ? 'Completed ${relTime(a.completedAt)}${a.selfStarted ? ' · self-started' : ''}'
-        : 'Sent ${relTime(a.created)}${a.repeat != 'once' && a.repeat.isNotEmpty ? ' · repeats ${a.repeat}' : ''}';
+        : 'Sent ${relTime(a.created)}${a.repeat != 'once' && a.repeat.isNotEmpty ? ' · repeats ${a.repeat}' : ''}'
+            '${a.byName.isEmpty ? '' : ' · from ${a.byName}'}';
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(

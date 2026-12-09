@@ -11,6 +11,7 @@
 //	fleet users                     who can sign in, and their roles
 //	fleet healthz                   exits 0 when the site answers (the container's health check)
 //	fleet servers | check | update | restart | reset ...   see cli.go
+//	fleet network [<server> on [--test] | <server> off | push]   see network.go
 //
 // See docs/FLEET.md.
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -69,6 +70,8 @@ func main() {
 		err = resetPassword(store, args, os.Stdin, os.Stdout)
 	case "community":
 		err = communityCmd(store, args, os.Stdin, os.Stdout)
+	case "network":
+		err = networkCmd(store, args, os.Stdin, os.Stdout)
 	case "passwd":
 		err = changeUser(store, name, true, false)
 	case "resettotp":
@@ -91,7 +94,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: fleet serve | users | adduser <name> [--dev] | setrole <name> admin|dev | passwd <name> | resettotp <name> | deluser <name>\n       fleet servers | check <server> | update <server> [--yes] | restart <server> [--yes]\n       fleet reset <server> <email> [--two-step] [--yes]\n       fleet community [<server> on [--openworks] [--approve-all] [--group <g>] | off | people | approve <email>... | remove <email>...]")
+	fmt.Fprintln(os.Stderr, "usage: fleet serve | users | adduser <name> [--dev] | setrole <name> admin|dev | passwd <name> | resettotp <name> | deluser <name>\n       fleet servers | check <server> | update <server> [--yes] | restart <server> [--yes]\n       fleet reset <server> <email> [--two-step] [--yes]\n       fleet community [<server> on [--openworks] [--approve-all] [--group <g>] | off | people | approve <email>... | remove <email>...]\n       fleet network [<server> on [--test] [--yes] | <server> off [--yes] | push]")
 	os.Exit(2)
 }
 

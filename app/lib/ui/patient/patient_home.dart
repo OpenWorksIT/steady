@@ -15,6 +15,7 @@ import '../widgets.dart';
 import 'activity_screens.dart';
 import 'checkin_screen.dart';
 import 'history_screen.dart';
+import 'sharing.dart';
 import 'watch_screens.dart';
 import '../brand.dart';
 
@@ -148,6 +149,8 @@ class _PatientHomeState extends State<PatientHome> with WidgetsBindingObserver {
               Text('$hello, $first.', style: context.tt.headlineSmall),
               const SizedBox(height: 16),
               _Waiting(offlineSince: d.offlineSince, onSend: () => _sendWaiting()),
+              // a clinician at another practice who asks to see their Steady (docs/SHARING.md)
+              SharingAsksCard(key: ValueKey(_reloadKey)),
               if (checkedToday.isEmpty)
                 Card(
                   color: context.cs.primary,

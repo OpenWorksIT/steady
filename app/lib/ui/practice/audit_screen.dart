@@ -58,6 +58,54 @@ String _describe(String action) {
   return action;
 }
 
+String _two(int n) => n.toString().padLeft(2, '0');
+String _hm(DateTime? t) => t == null ? '' : '${_two(t.hour)}:${_two(t.minute)}';
+String _dayKey(DateTime? t) => t == null ? '' : '${t.year}-${t.month}-${t.day}';
+
+String _dayLabel(DateTime? t) {
+  if (t == null) return 'Unknown day';
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(t.year, t.month, t.day);
+  if (day == today) return 'Today';
+  if (day == today.subtract(const Duration(days: 1))) return 'Yesterday';
+  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  return '${days[t.weekday - 1]} ${t.day} ${months[t.month - 1]}${t.year == now.year ? '' : ' ${t.year}'}';
+}
+
+/// Rows next to each other in time, with the same person doing the same thing on the same day:
+/// one line in the report, which opens to show each of them.
+class _Entry {
+  final List<AuditRow> rows;
+  _Entry(AuditRow first) : rows = [first];
+  AuditRow get first => rows.first;
+  bool takes(AuditRow r) => r.actor == first.actor && r.action == first.action && _dayKey(r.at) == _dayKey(first.at);
+
+  /// Everyone it was about, newest first, once each.
+  List<String> get patients {
+    final out = <String>[];
+    for (final r in rows) {
+      for (final p in [if (r.patient.isNotEmpty) r.patient, ...r.patients]) {
+        if (!out.contains(p)) out.add(p);
+      }
+    }
+    return out;
+  }
+}
+
+List<_Entry> _group(List<AuditRow> rows) {
+  final out = <_Entry>[];
+  for (final r in rows) {
+    if (out.isNotEmpty && out.last.takes(r)) {
+      out.last.rows.add(r);
+    } else {
+      out.add(_Entry(r));
+    }
+  }
+  return out;
+}
+
 class AuditScreen extends StatefulWidget {
   const AuditScreen({super.key});
   @override
@@ -69,6 +117,75 @@ class _AuditScreenState extends State<AuditScreen> {
   String _query = '';
   Key _key = UniqueKey();
 
+  bool _matches(AuditRow r, String q) =>
+      q.isEmpty ||
+      r.actor.toLowerCase().contains(q) ||
+      r.patient.toLowerCase().contains(q) ||
+      _describe(r.action).toLowerCase().contains(q) ||
+      r.patients.any((p) => p.toLowerCase().contains(q));
+
+  Widget _entry(BuildContext context, _Entry e) {
+    final small = context.tt.bodySmall?.copyWith(color: context.sc.ink2);
+    final names = e.patients;
+    final n = e.rows.length;
+    final title = '${e.first.actor} · ${_describe(e.first.action)}${n > 1 ? ' ($n times)' : ''}';
+    final ips = {for (final r in e.rows) if (r.ip.isNotEmpty) r.ip};
+    final sub = [
+      n == 1 ? _hm(e.first.at) : '${_hm(e.rows.last.at)} to ${_hm(e.first.at)}',
+      if (names.isNotEmpty) '${names.take(3).join(', ')}${names.length > 3 ? ' and ${names.length - 3} more' : ''}',
+      if (n == 1 && e.first.others > 0) 'with ${e.first.others} other patient${e.first.others == 1 ? '' : 's'}',
+      if (ips.length == 1) 'from ${ips.first}',
+    ].join(' · ');
+    final opens = n > 1 || names.length > 3;
+    if (!opens) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: context.tt.titleSmall),
+            Text(sub, style: small),
+          ]),
+        ),
+      );
+    }
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        shape: const Border(),
+        collapsedShape: const Border(),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        title: Text(title, style: context.tt.titleSmall),
+        subtitle: Text(sub, style: small),
+        children: [
+          for (final r in e.rows) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                  [
+                    _hm(r.at),
+                    if (r.patient.isNotEmpty) r.patient,
+                    if (r.patients.isNotEmpty) '${r.patients.length + r.others} patients',
+                    if (r.ip.isNotEmpty) 'from ${r.ip}',
+                  ].join(' · '),
+                  style: context.tt.bodyMedium),
+            ),
+            if (r.patients.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 12, top: 2),
+                child: Text(
+                    r.others > 0
+                        ? '${r.patients.join(', ')}, and ${r.others} other patient${r.others == 1 ? '' : 's'}'
+                        : r.patients.join(', '),
+                    style: small),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final api = AppScope.api(context);
@@ -79,12 +196,24 @@ class _AuditScreenState extends State<AuditScreen> {
         load: () => api.audit(days: _days),
         builder: (context, d, _) {
           final q = _query.toLowerCase();
-          final rows = d.rows
-              .where((r) => q.isEmpty || r.actor.toLowerCase().contains(q) || r.patient.toLowerCase().contains(q) || _describe(r.action).toLowerCase().contains(q))
-              .toList();
+          final entries = _group(d.rows.where((r) => _matches(r, q)).toList());
+          final list = <Widget>[];
+          var day = '';
+          for (final e in entries) {
+            final k = _dayKey(e.first.at);
+            if (k != day) {
+              day = k;
+              list.add(Padding(
+                padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+                child: Text(_dayLabel(e.first.at), style: context.tt.titleSmall?.copyWith(color: context.sc.ink2)),
+              ));
+            }
+            list.add(Padding(padding: const EdgeInsets.only(bottom: 6), child: _entry(context, e)));
+          }
           return ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 28), children: [
             Text('Who opened or changed what, for a patient\'s request to see who accessed their information, or a review. '
-                'Reading this report is logged too.', style: context.tt.bodySmall?.copyWith(color: context.sc.ink2)),
+                'Repeats and lists of patients are folded into one line: tap it to see each. Reading this report is logged too.',
+                style: context.tt.bodySmall?.copyWith(color: context.sc.ink2)),
             const SizedBox(height: 10),
             SegmentedButton<int>(
               segments: const [
@@ -106,21 +235,8 @@ class _AuditScreenState extends State<AuditScreen> {
             ),
             const SizedBox(height: 8),
             if (d.truncated) Text('Showing the newest 5000. Choose a shorter period to see everything.', style: TextStyle(color: context.sc.warn)),
-            if (rows.isEmpty) Text('Nothing in this period.', style: TextStyle(color: context.sc.ink2)),
-            for (final r in rows)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${r.actor} · ${_describe(r.action)}', style: context.tt.titleSmall),
-                      Text([relTime(r.at), if (r.patient.isNotEmpty) 'patient: ${r.patient}', if (r.ip.isNotEmpty) 'from ${r.ip}'].join(' · '),
-                          style: context.tt.bodySmall?.copyWith(color: context.sc.ink2)),
-                    ]),
-                  ),
-                ),
-              ),
+            if (entries.isEmpty) Text('Nothing in this period.', style: TextStyle(color: context.sc.ink2)),
+            ...list,
           ]);
         },
       ),

@@ -120,7 +120,13 @@ function makeRuntime(opts = {}) {
   }
   function filterRecords(name, filter, params) {
     const clauses = filter ? filter.split("&&") : [];
-    return (store[name] || []).filter((r) => clauses.every((c) => matchClause(r, c, params || {})));
+    // a clause may be a bracketed "a || b || c": any of them
+    const one = (r, c) => {
+      const t = c.trim();
+      if (t.startsWith("(") && t.endsWith(")") && t.indexOf("||") > 0) return t.slice(1, -1).split("||").some((x) => matchClause(r, x, params || {}));
+      return matchClause(r, c, params || {});
+    };
+    return (store[name] || []).filter((r) => clauses.every((c) => one(r, c)));
   }
   function sortRecords(list, sort) {
     if (!sort) return list;
@@ -268,6 +274,8 @@ function makeRuntime(opts = {}) {
     },
     $http: {
       send: (cfg) => {
+        // another practice's server, in the tests of the network (opts.http answers for it)
+        if (opts.http) { const r = opts.http(cfg); if (r) return r; }
         pushes.push(JSON.parse(cfg.body));
         const body = Buffer.from(JSON.stringify({ sent: 1, invalid: opts.invalidDevices || [] }));
         return { statusCode: 200, body: Array.from(body) };
@@ -334,6 +342,7 @@ function makeRuntime(opts = {}) {
   run(path.join(HOOKS, "steady_fleet.pb.js"));
   run(path.join(HOOKS, "steady_operator.pb.js"));
   run(path.join(HOOKS, "steady_community.pb.js"));
+  run(path.join(HOOKS, "steady_network.pb.js"));
 
   function call(method, p, { auth = null, body = {}, params = {}, query = {}, headers = {} } = {}) {
     const key = Object.keys(routes).find((k) => {
@@ -885,10 +894,14 @@ test("security: clinician reads of watch data are audited", () => {
   assert.deepEqual(rows.map((r) => r.getString("patient")), [p1.id]);
   assert.equal(rows[0].getString("action"), "list.biometrics");
   assert.match(rows[0].getString("target"), /filter: patient rows:2/);
-  // one row per patient when a list spans several
+  // one row when a list spans several patients, with them nested in it
   before = rt.store.auditlog.length;
-  list("", [row(p1.id), row(p2.id)]);
-  assert.deepEqual(rt.store.auditlog.slice(before).map((r) => r.getString("patient")).sort(), [p1.id, p2.id].sort());
+  list("", [row(p1.id), row(p2.id), row(p2.id)]);
+  rows = rt.store.auditlog.slice(before);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].getString("patient"), "");
+  assert.deepEqual(rows[0].getString("patients").split(" "), [p1.id, p2.id].sort());
+  assert.match(rows[0].getString("target"), /rows:3 patients:2/);
   // an empty answer is still logged, without a patient
   before = rt.store.auditlog.length;
   list("", []);
@@ -1436,7 +1449,7 @@ test("exports keep every watch day of a long history, newest included", () => {
   const doc = rt.makeUser({ name: "Dr", role: "clinician", active: true, email: "d@example.org" });
   const DAY = 86400000;
   const joined = new Date(rt.now() - 1200 * DAY).toISOString().replace("T", " ");
-  const p = rt.makeUser({ name: "Long", role: "patient", active: true, clinician: doc.id, email: "l@example.org", created: joined, wearableConsentAt: joined });
+  const p = rt.makeUser({ name: "Long", role: "patient", active: true, clinician: doc.id, email: "l@example.org", created: joined, wearableConsentAt: joined, idNumber: "8001015009087", idKind: "sa" });
   const days = [];
   for (let i = 1100; i >= 0; i--) days.push(new Date(rt.now() - i * DAY).toISOString().slice(0, 10));
   days.forEach((d) => rt.makeRecord("biometrics", { patient: p.id, day: d, values: JSON.stringify({ steps: 5000 }) }));
@@ -1731,7 +1744,7 @@ test("RADR baseline started again: from a chosen day, with who and why; undone t
   const rt = makeRuntime({ env: ENV });
   const doc = rt.makeUser({ name: "Dr Demo", role: "clinician", active: true, email: "dr@example.org" });
   const col = rt.makeUser({ name: "Dr Colleague", role: "clinician", active: true, email: "col@example.org" });
-  const c = rt.makeUser({ name: "Demo C", role: "patient", clinician: doc.id, active: true, email: "c@example.org", tzOffset: 120 });
+  const c = rt.makeUser({ name: "Demo C", role: "patient", clinician: doc.id, active: true, email: "c@example.org", tzOffset: 120, idNumber: "8001015009087", idKind: "sa" });
   c.set("wearableConsentAt", "2026-09-01 00:00:00.000Z");
   rt.app.save(c);
   G.generate(rt.now(), 120).find((p) => p.key === "disruption").days.forEach((d) => rt.makeRecord("biometrics", { patient: c.id, day: d.day, values: d.values }));
@@ -1785,7 +1798,7 @@ test("care: answers waiting for review first, then RADR; stable at the bottom, a
   const rt = makeRuntime({ env: ENV });
   const doc = rt.makeUser({ name: "Dr Demo", role: "clinician", active: true, email: "dr@example.org" });
   const col = rt.makeUser({ name: "Dr Colleague", role: "clinician", active: true, email: "col@example.org" });
-  const mk = (name) => rt.makeUser({ name, role: "patient", clinician: doc.id, active: true, email: name.replace(/ /g, "").toLowerCase() + "@example.org", tzOffset: 120 });
+  const mk = (name) => rt.makeUser({ name, role: "patient", clinician: doc.id, active: true, email: name.replace(/ /g, "").toLowerCase() + "@example.org", tzOffset: 120, idNumber: "8001015009087", idKind: "sa" });
   const a = mk("Demo A"), b = mk("Demo B"), c = mk("Demo C");
   // Demo B: three low check-ins (a "warn" flag). Demo C: the acute sleep disruption watch data.
   for (let i = 0; i < 3; i++) { rt.tick(3600e3); assert.equal(rt.create("checkins", b, { patient: b.id, mood: 2, anxiety: 3, sleep: 3, energy: 3 }).status, 200); }
@@ -3163,4 +3176,530 @@ test("ops: rename and move a staff account, and remove an OpenWorks support acco
   // a patient's address isn't changed this way
   assert.equal(ops("", { email: "p@example.org", newEmail: "q@example.org" }).status, 400);
   assert.equal(rt.store.users.find((u) => u.id === pat.id).email(), "p@example.org");
+});
+
+test("audit: a look at several patients is one row with them nested, and each patient's request still finds it", () => {
+  const rt = makeRuntime({ env: ENV });
+  const doc = rt.makeUser({ name: "Dr Doc", role: "clinician", active: true, email: "d@x.test" });
+  const adm = rt.makeUser({ name: "Reception", role: "admin", active: true, email: "r@x.test" });
+  const pats = ["Ann", "Ben", "Cas"].map((n) => rt.makeUser({ name: n, role: "patient", clinician: doc.id, active: true, email: n + "@x.test", idNumber: "8001015009087", idKind: "sa" }));
+  const rowsOf = (action) => rt.store.auditlog.filter((a) => a.getString("action") === action);
+
+  // the patient list: one row for all three, written once a day
+  assert.equal(rt.call("GET", "/api/steady/overview", { auth: doc }).status, 200);
+  assert.equal(rowsOf("patients.overview").length, 1);
+  const ov = rowsOf("patients.overview")[0];
+  assert.equal(ov.getString("patient"), "");
+  assert.deepEqual(ov.getString("patients").split(" "), pats.map((p) => p.id).sort());
+  assert.match(ov.getString("target"), /^daily patients:3$/);
+  rt.call("GET", "/api/steady/overview", { auth: doc });
+  assert.equal(rowsOf("patients.overview").length, 1, "the same day: no second row");
+  // a new patient later that day: one more row, with only them
+  const dee = rt.makeUser({ name: "Dee", role: "patient", clinician: doc.id, active: true, email: "dee@x.test", idNumber: "8001015009087", idKind: "sa" });
+  rt.call("GET", "/api/steady/overview", { auth: doc });
+  assert.equal(rowsOf("patients.overview").length, 2);
+  assert.equal(rowsOf("patients.overview")[1].getString("patient"), dee.id);
+
+  // an export of everyone: one row
+  assert.equal(rt.call("GET", "/api/steady/export", { auth: doc }).status, 200);
+  assert.equal(rowsOf("patients.export").length, 1);
+  assert.equal(rowsOf("patients.export")[0].getString("patients").split(" ").length, 4);
+
+  // the report: the nested names, all of them
+  const all = rt.call("GET", "/api/steady/audit", { auth: adm, query: { days: 7 } });
+  assert.equal(all.status, 200);
+  const listRow = all.data.rows.find((r) => r.action === "patients.overview" && r.patients.length);
+  assert.deepEqual(listRow.patients.slice().sort(), ["Ann", "Ben", "Cas"]);
+  assert.equal(listRow.others, 0);
+  // one patient's access request: the nested rows are found, showing only them
+  const ben = rt.call("GET", "/api/steady/audit", { auth: adm, query: { days: 7, patient: pats[1].id } });
+  assert.equal(ben.status, 200);
+  const benList = ben.data.rows.find((r) => r.action === "patients.overview");
+  assert.ok(benList, "the patient list row is found for Ben");
+  assert.deepEqual(benList.patients, ["Ben"]);
+  assert.equal(benList.others, 2);
+  const benExport = ben.data.rows.find((r) => r.action === "patients.export");
+  assert.deepEqual(benExport.patients, ["Ben"]);
+  assert.equal(benExport.others, 3);
+  assert.ok(!ben.data.rows.some((r) => r.action === "patients.overview" && r.patient === "Dee"), "Dee's own row isn't Ben's");
+});
+
+test("ID numbers: the clinician adds a checked one; no export without it; each file's password, never in the log", () => {
+  const rt = makeRuntime({ env: ENV });
+  const doc = rt.makeUser({ name: "Dr Doc", role: "clinician", active: true, email: "d@x.test" });
+  const other = rt.makeUser({ name: "Dr Other", role: "clinician", active: true, email: "o@x.test" });
+  const adm = rt.makeUser({ name: "Reception", role: "admin", active: true, email: "r@x.test" });
+  const ann = rt.makeUser({ name: "Ann", role: "patient", clinician: doc.id, active: true, email: "ann@x.test" });
+  const ben = rt.makeUser({ name: "Ben", role: "patient", clinician: doc.id, active: true, email: "ben@x.test" });
+  const set = (who, p, kind, number) => rt.call("POST", `/api/steady/patients/${p.id}/id-number`, { auth: who, body: { kind, number } });
+
+  // no export yet: the clinician is told what to do
+  const none = rt.call("GET", `/api/steady/patients/${ann.id}/export`, { auth: doc });
+  assert.equal(none.status, 409);
+  assert.equal(none.data.code, "id-number-needed");
+  assert.deepEqual(rt.call("GET", `/api/steady/patients/${ann.id}/id-number`, { auth: doc }).data.idNumber, null);
+
+  // checked: 13 digits, a real date, the check digit
+  assert.equal(set(doc, ann, "sa", "8001015009088").status, 400);
+  assert.equal(set(doc, ann, "sa", "8013015009087").status, 400);
+  assert.equal(set(doc, ann, "sa", "12345").status, 400);
+  assert.equal(set(doc, ann, "nope", "8001015009087").status, 400);
+  // only their own clinician
+  assert.equal(set(other, ann, "sa", "8001015009087").status, 404);
+  assert.equal(set(adm, ann, "sa", "8001015009087").status, 403);
+  const ok = set(doc, ann, "sa", "800101 5009 087");
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.data.idNumber, { kind: "sa", label: "South African ID", ending: "9087" });
+  assert.equal(rt.store.users.find((u) => u.id === ann.id).getString("idNumber"), "8001015009087");
+  // one number, one patient on a server
+  assert.equal(set(doc, ben, "sa", "8001015009087").status, 409);
+  assert.equal(set(doc, ben, "passport", "a12 345-678").status, 200);
+  assert.equal(rt.store.users.find((u) => u.id === ben.id).getString("idNumber"), "A12345678");
+  // the access log says it was added, never what it is
+  const logged = rt.store.auditlog.filter((a) => a.getString("action") === "patient.id-number");
+  assert.deepEqual(logged.map((a) => a.getString("target")), ["added:sa", "added:passport"]);
+  assert.ok(!rt.store.auditlog.some((a) => /8001015009087|A12345678/.test(a.getString("target"))));
+
+  // the export carries its password, apart from the record
+  const ex = rt.call("GET", `/api/steady/patients/${ann.id}/export`, { auth: doc });
+  assert.equal(ex.status, 200);
+  assert.deepEqual(ex.data.lock, { kind: "sa", value: "8001015009087" });
+  assert.ok(!/8001015009087/.test(JSON.stringify(ex.data.patients)), "the number isn't in the record itself");
+
+  // everyone: only those with a number, and who was left out
+  const cas = rt.makeUser({ name: "Cas", role: "patient", clinician: doc.id, active: true, email: "cas@x.test" });
+  const all = rt.call("GET", "/api/steady/export", { auth: doc });
+  assert.equal(all.status, 200);
+  assert.deepEqual(all.data.patients.map((p) => p.patient.name).sort(), ["Ann", "Ben"]);
+  assert.deepEqual(all.data.leftOut, ["Cas"]);
+  assert.equal(all.data.lock, undefined, "the clinician chooses the password for everyone's file");
+  assert.ok(cas);
+});
+
+test("reminders: off until the clinician sets a time; once a day, only if they haven't checked in, never late", () => {
+  // 14 Oct 2026, 10:00 UTC: 12:00 for a patient in South Africa
+  const rt = makeRuntime({ env: ENV });
+  const MIN = 60000, HOUR = 60 * MIN;
+  const doc = rt.makeUser({ name: "Dr Doc", role: "clinician", active: true, email: "d@x.test" });
+  const other = rt.makeUser({ name: "Dr Other", role: "clinician", active: true, email: "o@x.test" });
+  const pat = rt.makeUser({ name: "Pat", role: "patient", clinician: doc.id, active: true, email: "p@x.test", tzOffset: 120 });
+  rt.makeRecord("devices", { user: pat.id, platform: "android", provider: "fcm", token: "pat-token" });
+  const set = (who, at) => rt.call("POST", `/api/steady/patients/${pat.id}/reminder`, { auth: who, body: { at } });
+  const pushed = () => rt.pushes.filter((x) => x.targets.some((t) => t.token === "pat-token")).length;
+  const minute = () => rt.crons.steady_reminders();
+
+  // off to begin with, and nothing goes out
+  const v0 = rt.call("GET", `/api/steady/patients/${pat.id}/reminder`, { auth: doc });
+  assert.equal(v0.status, 200);
+  assert.equal(v0.data.on, false);
+  assert.equal(v0.data.participation.checkedIn, 0);
+  minute();
+  assert.equal(pushed(), 0);
+
+  // only their own clinician sets it, as HH:MM
+  assert.equal(set(other, "12:30").status, 404);
+  assert.equal(set(pat, "12:30").status, 403);
+  assert.equal(set(doc, "25:00").status, 400);
+  const on = set(doc, "12:30");
+  assert.equal(on.status, 200);
+  assert.equal(on.data.on, true);
+  assert.equal(on.data.at, "12:30");
+  assert.equal(on.data.setBy, "Dr Doc");
+  assert.ok(rt.store.auditlog.some((a) => a.getString("action") === "patient.reminder" && a.getString("target") === "on 12:30"));
+
+  // at 12:29 nothing; at 12:30 one push with nothing in it; never twice a day
+  rt.tick(29 * MIN);
+  minute();
+  assert.equal(pushed(), 0);
+  rt.tick(MIN);
+  minute();
+  assert.equal(pushed(), 1);
+  // the relay is told which device and nothing else
+  assert.deepEqual(Object.keys(rt.pushes[rt.pushes.length - 1]), ["targets"]);
+  rt.tick(MIN);
+  minute();
+  rt.tick(3 * HOUR);
+  minute();
+  assert.equal(pushed(), 1);
+
+  // the next day they check in in the morning: no reminder
+  rt.tick(24 * HOUR - 3 * HOUR - 31 * MIN - 3 * HOUR); // 09:00 the next day
+  rt.makeRecord("checkins", { patient: pat.id, mood: 3, anxiety: 3, sleep: 3, energy: 3 });
+  rt.tick(3 * HOUR + 30 * MIN); // 12:30
+  minute();
+  assert.equal(pushed(), 1);
+  const v1 = rt.call("GET", `/api/steady/patients/${pat.id}/reminder`, { auth: doc });
+  assert.equal(v1.data.participation.checkedIn, 1);
+
+  // the day after, the server is down until 15:00: two and a half hours late is too late
+  rt.tick(24 * HOUR + 2 * HOUR + 30 * MIN);
+  minute();
+  assert.equal(pushed(), 1);
+  // ...but an hour late still counts (the following day)
+  rt.tick(22 * HOUR); // 13:00
+  minute();
+  assert.equal(pushed(), 2);
+
+  // a time already past today starts tomorrow, not the moment it's set
+  rt.tick(HOUR); // 14:00
+  assert.equal(set(doc, "13:45").status, 200);
+  minute();
+  assert.equal(pushed(), 2);
+
+  // off: nothing more, ever
+  assert.equal(set(doc, "").status, 200);
+  assert.ok(rt.store.auditlog.some((a) => a.getString("action") === "patient.reminder" && a.getString("target") === "off"));
+  rt.tick(24 * HOUR);
+  minute();
+  assert.equal(pushed(), 2);
+  assert.equal(rt.call("GET", `/api/steady/patients/${pat.id}/reminder`, { auth: doc }).data.on, false);
+
+  // archived or stopped patients get none
+  assert.equal(set(doc, "12:30").status, 200);
+  const p = rt.store.users.find((u) => u.id === pat.id);
+  p.set("careStatus", "archived");
+  rt.tick(24 * HOUR);
+  minute();
+  assert.equal(pushed(), 2);
+});
+
+/* ------------------------------------------------------------------ two practices (lib/links.js) */
+
+// Two practices' servers that answer each other's calls: a.test (Practice A) and b.test
+// (Practice B), introduced by the fleet view as the real ones are.
+function makeNetwork() {
+  const FLEET_KEY = "fleet-key-for-the-network-tests";
+  const servers = {};
+  const calls = [];
+  const http = (cfg) => {
+    const m = /^https:\/\/([a-z0-9.]+)(\/.*)$/.exec(cfg.url);
+    if (!m || !servers[m[1]]) return null;
+    if (servers[m[1]].down) throw new Error("connection refused");
+    const body = JSON.parse(cfg.body);
+    calls.push({ host: m[1], path: m[2], body });
+    const res = servers[m[1]].rt.call(cfg.method, m[2], { body });
+    const data = res.status === 200 ? res.data : { status: res.status, message: res.error, data: {} };
+    return { statusCode: res.status, body: Array.from(Buffer.from(JSON.stringify(data))) };
+  };
+  const env = (name) => Object.assign({}, ENV, { STEADY_PRACTICE_NAME: name, STEADY_FLEET_KEY: FLEET_KEY });
+  const a = makeRuntime({ env: env("Practice A"), http });
+  const b = makeRuntime({ env: env("Practice B"), http });
+  servers["a.test"] = { rt: a };
+  servers["b.test"] = { rt: b };
+  const key = "a-key-the-two-servers-share-0123456789";
+  const join = (rt, self, peers) => rt.call("POST", "/api/steady/fleet/network", {
+    headers: { "X-Steady-Fleet": FLEET_KEY }, body: { on: true, self, peers }
+  });
+  assert.equal(join(a, { id: "a", name: "Practice A" }, [{ id: "b", name: "Practice B", url: "https://b.test", key }]).status, 200);
+  assert.equal(join(b, { id: "b", name: "Practice B" }, [{ id: "a", name: "Practice A", url: "https://a.test/", key }]).status, 200);
+  return { a, b, servers, calls, key, FLEET_KEY, join, tick: (ms) => { a.tick(ms); b.tick(ms); } };
+}
+
+const ID_P = "8001015009087";
+
+test("network: the fleet view introduces servers; signed calls only, once each, never a key back", () => {
+  const net = makeNetwork();
+  const { a, b } = net;
+  // the fleet view's own key, and never the shared keys back
+  assert.equal(b.call("GET", "/api/steady/fleet/network", {}).status, 404);
+  const got = b.call("GET", "/api/steady/fleet/network", { headers: { "X-Steady-Fleet": net.FLEET_KEY } });
+  assert.equal(got.status, 200);
+  assert.deepEqual(got.data.peers, [{ id: "a", name: "Practice A", url: "https://a.test" }]);
+  assert.ok(!JSON.stringify(got.data).includes(net.key));
+  // https only, a real key
+  const bad = net.join(b, { id: "b", name: "B" }, [{ id: "a", name: "A", url: "http://a.test", key: net.key }]);
+  assert.equal(bad.status, 400);
+  assert.equal(net.join(b, { id: "b", name: "B" }, [{ id: "a", name: "A", url: "https://a.test", key: "short" }]).status, 400);
+  net.join(b, { id: "b", name: "Practice B" }, [{ id: "a", name: "Practice A", url: "https://a.test", key: net.key }]);
+
+  // a clinician sees the practices by name only
+  const x = a.makeUser({ name: "Dr X", role: "clinician", active: true, email: "x@a.test" });
+  const nw = a.call("GET", "/api/steady/network", { auth: x });
+  assert.deepEqual(nw.data, { on: true, practices: [{ id: "b", name: "Practice B" }] });
+
+  // a real call goes through; the same request again, a stranger, a changed payload or an old one don't
+  const doc = b.makeUser({ name: "Dr B", role: "clinician", active: true, email: "doc@b.test" });
+  b.makeUser({ name: "Pat", role: "patient", clinician: doc.id, active: true, email: "p@b.test", idNumber: ID_P, idKind: "sa" });
+  assert.equal(a.call("POST", "/api/steady/linked", { auth: x, body: { practice: "b", kind: "sa", number: ID_P } }).data.found, true);
+  const sent = net.calls[net.calls.length - 1];
+  assert.equal(sent.path, "/api/steady/peer/link-request");
+  assert.ok(!JSON.stringify(sent).includes(net.key), "the key never travels");
+  const again = b.call("POST", "/api/steady/peer/link-request", { body: sent.body });
+  assert.equal(again.status, 404);
+  const forged = Object.assign({}, sent.body, { nonce: "abcdefghijklmnop1234", payload: sent.body.payload.replace("Dr X", "Dr Y") });
+  assert.equal(b.call("POST", "/api/steady/peer/link-request", { body: forged }).status, 404);
+  const stranger = Object.assign({}, sent.body, { from: "c", nonce: "zzzzzzzzzzzzzzzz0000" });
+  assert.equal(b.call("POST", "/api/steady/peer/link-request", { body: stranger }).status, 404);
+  // signed for another route
+  const other = Object.assign({}, sent.body, { nonce: "qqqqqqqqqqqqqqqq1111" });
+  assert.equal(b.call("POST", "/api/steady/peer/sync", { body: other }).status, 404);
+  // too old
+  net.tick(6 * 60000);
+  const late = a.call("POST", "/api/steady/linked", { auth: x, body: { practice: "b", kind: "sa", number: ID_P } });
+  assert.equal(late.status, 200);
+  const fresh = net.calls[net.calls.length - 1].body;
+  net.tick(6 * 60000);
+  assert.equal(b.call("POST", "/api/steady/peer/link-request", { body: Object.assign({}, fresh, { nonce: "oldoldoldoldold12345" }) }).status, 404);
+
+  // a server that's down: the clinician is told, nothing breaks
+  net.servers["b.test"].down = true;
+  const down = a.call("POST", "/api/steady/linked", { auth: x, body: { practice: "b", kind: "sa", number: "8001015009095" } });
+  assert.equal(down.status, 502);
+  assert.match(down.error, /Practice B's Steady server didn't answer/);
+  net.servers["b.test"].down = false;
+
+  // off: no calls either way
+  net.join(b, {}, []);
+  b.call("POST", "/api/steady/fleet/network", { headers: { "X-Steady-Fleet": net.FLEET_KEY }, body: { on: false } });
+  const refused = a.call("POST", "/api/steady/linked", { auth: x, body: { practice: "b", kind: "sa", number: ID_P } });
+  assert.equal(refused.status, 502);
+});
+
+test("network: a clinician elsewhere finds a patient only by exact ID number, sees nothing until they say yes", () => {
+  const net = makeNetwork();
+  const { a, b } = net;
+  const x = a.makeUser({ name: "Dr X", role: "clinician", active: true, email: "x@a.test" });
+  const doc = b.makeUser({ name: "Dr B", role: "clinician", active: true, email: "doc@b.test" });
+  const pat = b.makeUser({ name: "Pat Patient", clinicianLabel: "PP (Tues)", role: "patient", clinician: doc.id, active: true, email: "p@b.test",
+    idNumber: ID_P, idKind: "sa", lastNote: JSON.stringify({ text: "private note" }) });
+  b.makeRecord("devices", { user: pat.id, platform: "android", provider: "fcm", token: "pat-phone" });
+  b.makeRecord("checkins", { patient: pat.id, mood: 3, anxiety: 2, sleep: 3, energy: 3 });
+  const ask = (number, kind) => a.call("POST", "/api/steady/linked", { auth: x, body: { practice: "b", kind: kind || "sa", number } });
+
+  // a wrong check digit never leaves the server; a valid number nobody has: not found, logged on both
+  assert.equal(ask("8001015009088").status, 400);
+  const none = ask("8001015009095");
+  assert.equal(none.status, 200);
+  assert.deepEqual(none.data, { found: false, practice: "Practice B" });
+  assert.ok(a.store.auditlog.some((r) => r.getString("action") === "linked.search" && /Practice B: not found/.test(r.getString("target"))));
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "peer.search" && /Dr X \(Practice A\): not found/.test(r.getString("target"))));
+  // the number itself is in neither log
+  [a, b].forEach((rt) => assert.ok(!rt.store.auditlog.some((r) => /8001015009/.test(r.getString("target")))));
+
+  // found: the patient is asked on their phone, their clinician is told; nothing shared yet
+  const asked = ask(ID_P);
+  assert.equal(asked.data.found, true);
+  assert.equal(asked.data.already, null);
+  const rid = asked.data.id;
+  const link = b.store.peerlinks[0];
+  assert.equal(link.getString("status"), "asked");
+  assert.ok(b.store.notifications.some((n) => n.getString("recipient") === pat.id && /Dr X at Practice A asks to see your Steady/.test(n.getString("title"))));
+  assert.ok(b.store.notifications.some((n) => n.getString("recipient") === doc.id && /asked to see/.test(n.getString("title"))));
+  assert.ok(b.pushes.some((x) => x.targets.some((t) => t.token === "pat-phone")));
+  const before = a.call("GET", "/api/steady/linked", { auth: x });
+  assert.equal(before.data.patients.length, 1);
+  assert.equal(before.data.patients[0].status, "asked");
+  assert.equal(before.data.patients[0].name, "", "no name until they say yes");
+  assert.equal(before.data.patients[0].ending, "9087");
+  assert.equal(a.call("GET", `/api/steady/linked/${rid}/summary`, { auth: x }).status, 403);
+  // asking again carries on with the same request
+  assert.equal(ask(ID_P).data.id, rid);
+  assert.equal(b.store.peerlinks.length, 1);
+  // only the clinician who asked
+  const y = a.makeUser({ name: "Dr Y", role: "clinician", active: true, email: "y@a.test" });
+  assert.equal(a.call("GET", `/api/steady/linked/${rid}/summary`, { auth: y }).status, 404);
+
+  // the patient sees who asks, and says yes
+  const mine = b.call("GET", "/api/steady/me/sharing", { auth: pat });
+  assert.equal(mine.data.asks.length, 1);
+  assert.equal(mine.data.asks[0].clinician, "Dr X");
+  assert.equal(mine.data.asks[0].practice, "Practice A");
+  assert.equal(mine.data.registeredAt, "Practice B");
+  // nobody else answers for them
+  assert.equal(b.call("POST", "/api/steady/me/sharing", { auth: doc, body: { link: link.id, answer: "yes" } }).status, 403);
+  const yes = b.call("POST", "/api/steady/me/sharing", { auth: pat, body: { link: link.id, answer: "yes" } });
+  assert.equal(yes.status, 200);
+  assert.equal(yes.data.links.length, 1);
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "link.granted" && r.getString("actor") === pat.id));
+
+  // read only, live from Practice B, which logs each look
+  const list = a.call("GET", "/api/steady/linked", { auth: x }).data.patients[0];
+  assert.equal(list.status, "granted");
+  assert.equal(list.name, "Pat Patient", "the name they gave themselves, not their clinician's label");
+  assert.equal(list.home.practice, "Practice B");
+  assert.equal(list.home.clinician, "Dr B");
+  assert.equal(list.primary.you, false);
+  assert.equal(list.summary.lastNote, undefined);
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "peer.overview" && r.getString("patient") === pat.id));
+  const sum = a.call("GET", `/api/steady/linked/${rid}/summary`, { auth: x });
+  assert.equal(sum.status, 200);
+  assert.equal(sum.data.name, "Pat Patient");
+  assert.equal(sum.data.id, "peer:" + rid);
+  assert.equal(sum.data.lastNote, undefined);
+  assert.equal(sum.data.contact, undefined);
+  assert.ok(!JSON.stringify(sum.data).includes("PP (Tues)"));
+  assert.ok(!JSON.stringify(sum.data).includes("private note"));
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "peer.patient.summary" && r.getString("patient") === pat.id && /Dr X \(Practice A\)/.test(r.getString("target"))));
+  assert.ok(a.store.auditlog.some((r) => r.getString("action") === "linked.patient.summary" && r.getString("actor") === x.id));
+  assert.equal(a.call("GET", `/api/steady/linked/${rid}/radr`, { auth: x }).status, 200);
+  const act = a.call("GET", `/api/steady/linked/${rid}/activity`, { auth: x });
+  assert.equal(act.status, 200);
+  assert.equal(act.data.checkins.length, 1);
+  assert.deepEqual(Object.keys(act.data.checkins[0]).sort(), ["answeredAt", "anxiety", "collectionId", "collectionName", "created", "energy", "id", "mood", "note", "sleep"]);
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "peer.patient.activity" && r.getString("patient") === pat.id));
+  assert.equal(a.call("GET", `/api/steady/linked/${rid}/biometrics`, { auth: x }).status, 200);
+  assert.equal(a.call("GET", `/api/steady/linked/${rid}/notes`, { auth: x }).status, 404);
+  // not the primary clinician: sends nothing
+  const inst = b.store.instruments.find((i) => i.getString("key") === "phq9");
+  const send = a.call("POST", `/api/steady/linked/${rid}/act`, { auth: x, body: { action: "assign", instrument: inst.id } });
+  assert.equal(send.status, 403);
+  assert.equal(a.call("GET", `/api/steady/linked/${rid}/instruments`, { auth: x }).status, 403);
+
+  // on Practice B's list: who else sees them
+  const ov = b.call("GET", "/api/steady/overview", { auth: doc }).data.patients.find((r) => r.id === pat.id);
+  assert.deepEqual(ov.linked, [{ name: "Dr X", practice: "Practice A" }]);
+  assert.equal(ov.primaryElsewhere, undefined);
+  const home = b.call("GET", `/api/steady/patients/${pat.id}/links`, { auth: doc }).data;
+  assert.equal(home.registeredAt.practice, "Practice B");
+  assert.equal(home.primary.here, true);
+  assert.equal(home.links[0].status, "granted");
+
+  // the patient stops it: gone at once
+  assert.equal(b.call("POST", "/api/steady/me/sharing", { auth: pat, body: { link: link.id, answer: "stop" } }).status, 200);
+  assert.equal(a.call("GET", "/api/steady/linked", { auth: x }).data.patients[0].status, "withdrawn");
+  assert.equal(a.call("GET", `/api/steady/linked/${rid}/summary`, { auth: x }).status, 403);
+  assert.equal(a.call("GET", "/api/steady/linked", { auth: x }).data.patients.length, 0);
+  assert.deepEqual(b.call("GET", "/api/steady/overview", { auth: doc }).data.patients.find((r) => r.id === pat.id).linked, []);
+});
+
+test("network: one primary clinician; care moves only when the primary clinician agrees; the patient can always stop it", () => {
+  const net = makeNetwork();
+  const { a, b } = net;
+  const x = a.makeUser({ name: "Dr X", role: "clinician", active: true, email: "x@a.test" });
+  const doc = b.makeUser({ name: "Dr B", role: "clinician", active: true, email: "doc@b.test" });
+  const boss = b.makeUser({ name: "Dr Boss", role: "clinician", master: true, active: true, email: "boss@b.test" });
+  const pat = b.makeUser({ name: "Pat", role: "patient", clinician: doc.id, active: true, email: "p@b.test", idNumber: ID_P, idKind: "sa", tzOffset: 120 });
+  const rid = a.call("POST", "/api/steady/linked", { auth: x, body: { practice: "b", kind: "sa", number: ID_P } }).data.id;
+  const link = b.store.peerlinks[0];
+  b.call("POST", "/api/steady/me/sharing", { auth: pat, body: { link: link.id, answer: "yes" } });
+  const act = (body) => a.call("POST", `/api/steady/linked/${rid}/act`, { auth: x, body });
+  const inst = b.store.instruments.find((i) => i.getString("key") === "phq9");
+  const sync = () => a.crons.steady_network_sync();
+  const notesFor = (rt, who) => rt.store.notifications.filter((n) => n.getString("recipient") === who.id).map((n) => n.getString("title"));
+  sync();
+  assert.ok(notesFor(a, x).includes("Pat said yes"));
+
+  // Dr X asks to take over, with a message; Dr B decides
+  assert.equal(act({ action: "primary-request", message: "Seeing her weekly now" }).status, 200);
+  assert.ok(notesFor(b, doc).some((t) => /asks to take over Pat's primary care/.test(t)));
+  let home = b.call("GET", `/api/steady/patients/${pat.id}/links`, { auth: doc }).data;
+  assert.equal(home.links[0].asksPrimary.message, "Seeing her weekly now");
+  // only Pat's own clinician answers
+  const other = b.makeUser({ name: "Dr Other", role: "clinician", active: true, email: "o@b.test" });
+  assert.equal(b.call("POST", `/api/steady/patients/${pat.id}/primary`, { auth: other, body: { action: "answer", link: link.id, yes: true } }).status, 404);
+  home = b.call("POST", `/api/steady/patients/${pat.id}/primary`, { auth: doc, body: { action: "answer", link: link.id, yes: true } }).data;
+  assert.equal(home.primary.here, false);
+  assert.equal(home.primary.name, "Dr X");
+  assert.equal(b.store.users.find((u) => u.id === pat.id).getString("primaryPeer"), "a");
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "patient.primary" && /from Dr B \(Practice B\) to Dr X \(Practice A\)/.test(r.getString("target"))));
+  sync();
+  assert.ok(notesFor(a, x).includes("You're now Pat's primary clinician"));
+
+  // now only Dr X sends things and sets the reminder; Dr B still sees everything
+  const sent = b.create("assignments", doc, { patient: pat.id, instrument: inst.id, repeat: "once" });
+  assert.equal(sent.status, 403);
+  assert.match(sent.error, /Dr X at Practice A is Pat's primary clinician now/);
+  assert.equal(b.call("POST", `/api/steady/patients/${pat.id}/reminder`, { auth: doc, body: { at: "18:00" } }).status, 403);
+  assert.equal(b.call("GET", `/api/steady/patients/${pat.id}/summary`, { auth: doc }).status, 200);
+  const ov = b.call("GET", "/api/steady/overview", { auth: doc }).data.patients.find((r) => r.id === pat.id);
+  assert.deepEqual(ov.primaryElsewhere, { name: "Dr X", practice: "Practice A" });
+  const list = a.call("GET", `/api/steady/linked/${rid}/instruments`, { auth: x });
+  assert.equal(list.status, 200);
+  assert.ok(list.data.instruments.some((i) => i.id === inst.id));
+  const asg = act({ action: "assign", instrument: inst.id, note: "Before Thursday" });
+  assert.equal(asg.status, 200);
+  const made = b.store.assignments.find((r) => r.id === asg.data.id);
+  assert.equal(made.getString("clinician"), doc.id, "still Pat's clinician at Practice B, for their list");
+  assert.equal(made.getString("byName"), "Dr X (Practice A)");
+  assert.ok(notesFor(b, pat).includes("From your clinician"));
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "peer.assignment.create" && r.getString("patient") === pat.id));
+  const rem = act({ action: "reminder", at: "18:30" });
+  assert.equal(rem.status, 200);
+  assert.equal(rem.data.at, "18:30");
+  assert.equal(rem.data.setBy, "Dr X (Practice A)");
+  assert.equal(act({ action: "cancel", assignment: made.id }).status, 200);
+  assert.equal(made.getString("status"), "cancelled");
+  // Dr X is told when Pat checks in
+  b.makeRecord("checkins", { patient: pat.id, mood: 4, anxiety: 2, sleep: 3, energy: 3 });
+  net.tick(60000);
+  sync();
+  b.makeRecord("checkins", { patient: pat.id, mood: 4, anxiety: 2, sleep: 3, energy: 3 });
+  net.tick(60000);
+  sync();
+  assert.ok(notesFor(a, x).includes("Pat checked in"));
+
+  // Dr B asks for it back; Dr X agrees
+  assert.equal(b.call("POST", `/api/steady/patients/${pat.id}/primary`, { auth: doc, body: { action: "ask-back", message: "She's back with us" } }).status, 200);
+  const waiting = a.call("GET", "/api/steady/linked", { auth: x }).data.patients[0].waitingForYou;
+  assert.deepEqual(waiting.map((w) => [w.requestId, w.name, w.message]), [["home", "Dr B", "She's back with us"]]);
+  assert.equal(act({ action: "primary-answer", to: "home", yes: true }).data.primary, "home");
+  assert.equal(b.store.users.find((u) => u.id === pat.id).getString("primaryPeer"), "");
+  assert.equal(b.call("POST", `/api/steady/patients/${pat.id}/reminder`, { auth: doc, body: { at: "18:00" } }).status, 200);
+  assert.equal(act({ action: "assign", instrument: inst.id }).status, 403);
+
+  // once more to Dr X; then the patient stops sharing with them: primary care is back home
+  act({ action: "primary-request" });
+  b.call("POST", `/api/steady/patients/${pat.id}/primary`, { auth: doc, body: { action: "answer", link: link.id, yes: true } });
+  assert.equal(b.store.users.find((u) => u.id === pat.id).getString("primaryPeer"), "a");
+  // a master clinician can't simply take it back while Practice A is in the network
+  assert.equal(b.call("POST", `/api/steady/patients/${pat.id}/primary`, { auth: boss, body: { action: "take-back" } }).status, 403);
+  assert.equal(b.call("POST", "/api/steady/me/sharing", { auth: pat, body: { link: link.id, answer: "stop" } }).status, 200);
+  assert.equal(b.store.users.find((u) => u.id === pat.id).getString("primaryPeer"), "");
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "patient.primary" && /the patient stopped sharing/.test(r.getString("target"))));
+});
+
+test("network: a practice that leaves the network; Dr X leaves; searches are limited", () => {
+  const net = makeNetwork();
+  const { a, b } = net;
+  const x = a.makeUser({ name: "Dr X", role: "clinician", active: true, email: "x@a.test" });
+  const doc = b.makeUser({ name: "Dr B", role: "clinician", active: true, email: "doc@b.test" });
+  const boss = b.makeUser({ name: "Dr Boss", role: "clinician", master: true, active: true, email: "boss@b.test" });
+  const pat = b.makeUser({ name: "Pat", role: "patient", clinician: doc.id, active: true, email: "p@b.test", idNumber: ID_P, idKind: "sa" });
+  const rid = a.call("POST", "/api/steady/linked", { auth: x, body: { practice: "b", kind: "sa", number: ID_P } }).data.id;
+  const link = b.store.peerlinks[0];
+  b.call("POST", "/api/steady/me/sharing", { auth: pat, body: { link: link.id, answer: "yes" } });
+  a.call("POST", `/api/steady/linked/${rid}/act`, { auth: x, body: { action: "primary-request" } });
+  b.call("POST", `/api/steady/patients/${pat.id}/primary`, { auth: doc, body: { action: "answer", link: link.id, yes: true } });
+
+  // Practice A leaves Steady's network: a master clinician at B takes primary care back
+  net.join(b, { id: "b", name: "Practice B" }, []);
+  assert.equal(b.call("POST", `/api/steady/patients/${pat.id}/primary`, { auth: doc, body: { action: "take-back" } }).status, 403);
+  const back = b.call("POST", `/api/steady/patients/${pat.id}/primary`, { auth: boss, body: { action: "take-back" } });
+  assert.equal(back.status, 200);
+  assert.equal(back.data.primary.here, true);
+  net.join(b, { id: "b", name: "Practice B" }, [{ id: "a", name: "Practice A", url: "https://a.test", key: net.key }]);
+
+  // Dr X takes themselves off
+  assert.equal(a.call("POST", `/api/steady/linked/${rid}/act`, { auth: x, body: { action: "leave" } }).status, 200);
+  assert.equal(link.getString("status"), "left");
+  assert.equal(a.call("GET", "/api/steady/linked", { auth: x }).data.patients.length, 0);
+
+  // a "no" stands for a week
+  const again = a.call("POST", "/api/steady/linked", { auth: x, body: { practice: "b", kind: "sa", number: ID_P } });
+  assert.equal(again.data.found, true);
+  const l2 = b.store.peerlinks.find((l) => l.getString("status") === "asked");
+  b.call("POST", "/api/steady/me/sharing", { auth: pat, body: { link: l2.id, answer: "no" } });
+  const soon = a.call("POST", "/api/steady/linked", { auth: x, body: { practice: "b", kind: "sa", number: ID_P } });
+  assert.equal(soon.status, 400);
+  assert.match(soon.error, /said no to this recently/);
+
+  // twenty searches a day for a clinician
+  const ids = [];
+  for (let n = 1; ids.length < 25; n++) {
+    const base = "800101" + String(5000 + n).padStart(4, "0") + "08";
+    for (let d = 0; d < 10; d++) {
+      const cand = base + d;
+      const digits = cand.split("").map(Number);
+      let sum = 0;
+      digits.forEach((v, i) => { const k = (digits.length - 1 - i) % 2 === 1 ? v * 2 : v; sum += k > 9 ? k - 9 : k; });
+      if (sum % 10 === 0) { if (cand !== ID_P) ids.push(cand); break; }
+    }
+  }
+  let last = null;
+  for (const id of ids) {
+    last = a.call("POST", "/api/steady/linked", { auth: x, body: { practice: "b", kind: "sa", number: id } });
+    if (last.status !== 200) break;
+  }
+  assert.equal(last.status, 400);
+  assert.match(last.error, /20 searches today/);
 });

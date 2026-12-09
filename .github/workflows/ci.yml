@@ -201,6 +201,10 @@ jobs:
         run: |
           set -o pipefail
           flutter pub get 2>&1 | tee ../pubget.txt || { echo "::error title=flutter pub get::$(sed 's/%/%25/g' ../pubget.txt | tail -c 60000 | awk '{printf "%s%%0A", $0}')"; exit 1; }
+          # a new or updated package changes the lock file: say so, with what to commit
+          if ! git diff --quiet -- pubspec.lock; then
+            echo "::warning title=pubspec.lock is out of date::$(git diff -- pubspec.lock | sed 's/%/%25/g' | tail -c 60000 | awk '{printf "%s%%0A", $0}')"
+          fi
       - name: analyze
         working-directory: app
         run: |
@@ -214,6 +218,15 @@ jobs:
         run: |
           set -o pipefail
           flutter test 2>&1 | tee ../test.txt || { echo "::error title=flutter test::$(sed 's/%/%25/g' ../test.txt | tail -c 60000 | awk '{printf "%s%%0A", $0}')"; exit 1; }
+      - name: export locks open in other tools
+        # the locked PDF and workbook the tests made, opened by qpdf and msoffcrypto-tool
+        working-directory: app
+        run: |
+          set -o pipefail
+          sudo apt-get install -y -qq qpdf >/dev/null
+          python3 -m pip install --quiet --break-system-packages msoffcrypto-tool==6.1.0
+          STEADY_LOCK_SAMPLES=/tmp/locks flutter test test/export_lock_test.dart > ../locktest.txt 2>&1 || { echo "::error title=lock test::$(sed 's/%/%25/g' ../locktest.txt | tail -c 30000 | awk '{printf "%s%%0A", $0}')"; exit 1; }
+          python3 tool/check_locks.py /tmp/locks 2>&1 | tee ../locks.txt || { echo "::error title=export locks::$(sed 's/%/%25/g' ../locks.txt | awk '{printf "%s%%0A", $0}')"; exit 1; }
 
   android:
     # Builds the Android app (unsigned debug, nothing published) so a plugin or Android setting
