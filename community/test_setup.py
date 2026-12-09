@@ -791,7 +791,7 @@ class SettingsTest(unittest.TestCase):
             self.set.update(body)
 
     def test_clinicians_may_make_their_own_post_a_wiki(self):
-        # a paper is written as a wiki ("Publishing a paper"): its author makes their own post one
+        # a paper is written as a wiki ("Writing a paper together"): its author makes their own post one
         api = self.Api({"self_wiki_allowed_groups": "1|2|13", "edit_wiki_post_allowed_groups": "1|2|11"})
         ids = {"clinicians": 41, "practice-admins": 42, "openworks": 43}
         with redirect_stdout(io.StringIO()):

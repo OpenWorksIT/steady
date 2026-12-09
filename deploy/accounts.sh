@@ -161,7 +161,11 @@ case "$cmd" in
         *) usage ;;
       esac
     done
-    api GET "/api/steady/ops/audit?$q" | jq -r '.rows[] | [.at, .actor, .action, .target, .patient, .ip] | @tsv'
+    # a look at several patients is one row: its patients, space-separated, in the patient column
+    # (with --patient, only that one, and "+N" for the others in it)
+    api GET "/api/steady/ops/audit?$q" | jq -r '.rows[] | [.at, .actor, .action, .target,
+      (if (.patients // []) | length > 0 then ((.patients | join(" ")) + (if (.others // 0) > 0 then " +\(.others)" else "" end)) else .patient end),
+      .ip] | @tsv'
     ;;
   rotate-sessions)
     # Sessions are signed with secrets kept in the database, so a copy of it (a backup, a

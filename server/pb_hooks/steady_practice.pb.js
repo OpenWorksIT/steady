@@ -664,6 +664,10 @@ routerAdd("GET", "/api/steady/patients/{id}/export", (e) => {
   const r = require(`${__hooks}/lib/records.js`);
   s.requireRole(e, "clinician");
   const p = s.ownPatient($app, e.auth.id, e.request.pathValue("id"));
+  // every file opens with the patient's ID number (or, for AI note-taking, needs it on file)
+  if (!p.getString("idNumber")) {
+    throw new ApiError(409, "Add " + s.displayName(p) + "'s ID number first (Patient settings > ID number): every export opens with it.", { code: "id-number-needed" });
+  }
   require(`${__hooks}/lib/devices.js`).requireConfirmed(e, "an export");
   const q = e.requestInfo().query || {};
   const joined = s.toMs(p, "created");
@@ -674,6 +678,8 @@ routerAdd("GET", "/api/steady/patients/{id}/export", (e) => {
     practice: require(`${__hooks}/lib/brand.js`).current().name,
     clinician: e.auth.getString("name"),
     generatedAt: r.iso(s.nowMs()),
+    // the file's password, never printed in it
+    lock: { kind: p.getString("idKind") || "sa", value: p.getString("idNumber") },
     patients: [rec]
   });
 }, $apis.requireAuth());
@@ -719,24 +725,26 @@ routerAdd("GET", "/api/steady/export", (e) => {
   const EXPORT_RADR = 100;
   const q = e.requestInfo().query || {};
   const span = r.range(q, 3660, 365);
-  const list = $app.findRecordsByFilter("users", "role = 'patient' && clinician = {:c}", "name", EXPORT_MAX + 1, 0, { c: e.auth.id });
-  if (list.length > EXPORT_MAX) {
+  const everyone = $app.findRecordsByFilter("users", "role = 'patient' && clinician = {:c}", "name", EXPORT_MAX + 1, 0, { c: e.auth.id });
+  // no export for anyone without their ID number on file: they're left out, and the app says who
+  const list = everyone.filter((p) => p.getString("idNumber"));
+  const leftOut = everyone.filter((p) => !p.getString("idNumber")).map((p) => s.displayName(p));
+  if (everyone.length > EXPORT_MAX) {
     throw s.badRequest("That's more patients than the app can export at once (over " + EXPORT_MAX + "). Export patients one at a time, or ask OpenWorks IT for a full export.");
   }
   // RADR is worked out per patient and is slow in bulk; past EXPORT_RADR patients it's left out
   // (each patient's own export still has it)
   const radr = list.length <= EXPORT_RADR;
   const out = list.map((p) => r.patientRecord($app, p, Math.max(span[0], s.toMs(p, "created") - s.core.DAY), span[1], { answers: true, radr: radr, clinical: true }));
-  // one row per patient in it: an export of everyone is a look at each of them
+  // an export of everyone is a look at each of them: one row, with the patients in it
   if (!list.length) s.audit($app, e, "patients.export", "count:0", "", true);
-  $app.runInTransaction((tx) => {
-    list.forEach((p) => s.audit(tx, e, "patients.export", "count:" + out.length, p.id, true));
-  });
+  else s.auditMany($app, e, "patients.export", "count:" + out.length, list.map((p) => p.id), true);
   return e.json(200, {
     practice: require(`${__hooks}/lib/brand.js`).current().name,
     clinician: e.auth.getString("name"),
     generatedAt: r.iso(s.nowMs()),
-    patients: out
+    patients: out,
+    leftOut: leftOut
   });
 }, $apis.requireAuth());
 
@@ -905,16 +913,24 @@ routerAdd("GET", "/api/steady/ops/audit", (e) => {
   const days = Math.max(1, Math.min(3660, Number(q.days) || 90));
   let filter = "created >= {:since}";
   const params = { since: s.dateValue(s.nowMs() - days * s.core.DAY).string() };
-  if (q.patient) { filter += " && (patient = {:p} || patientRef = {:p})"; params.p = String(q.patient); }
+  const one = q.patient ? s.core.str(q.patient, 20) : "";
+  if (one) { filter += " && (patient = {:p} || patientRef = {:p} || patients ~ {:p})"; params.p = one; }
   if (q.actor) { filter += " && actor = {:a}"; params.a = String(q.actor); }
   const names = {};
-  const rows = $app.findRecordsByFilter("auditlog", filter, "-created", 20000, 0, params).map((r) => ({
-    at: new Date(s.toMs(r, "created")).toISOString(),
-    actor: r.getString("actor") ? s.clinicianName($app, r.getString("actor"), names) || r.getString("actor") : "(system)",
-    action: r.getString("action"),
-    target: r.getString("target"),
-    patient: r.getString("patient") || r.getString("patientRef"),
-    ip: r.getString("ip")
-  }));
+  const rows = $app.findRecordsByFilter("auditlog", filter, "-created", 20000, 0, params).map((r) => {
+    const all = s.auditPatients(r);
+    // looking for one patient: a nested list shows only them (the others aren't theirs to see)
+    const shown = one && all.length > 1 ? all.filter((id) => id === one) : all;
+    return {
+      at: new Date(s.toMs(r, "created")).toISOString(),
+      actor: r.getString("actor") ? s.clinicianName($app, r.getString("actor"), names) || r.getString("actor") : "(system)",
+      action: r.getString("action"),
+      target: r.getString("target"),
+      patient: all.length === 1 ? all[0] : "",
+      patients: all.length > 1 ? shown : [],
+      others: all.length > 1 ? all.length - shown.length : 0,
+      ip: r.getString("ip")
+    };
+  });
   return e.json(200, { rows: rows });
 });

@@ -219,6 +219,9 @@ routerAdd("GET", "/api/steady/overview", (e) => {
   });
   // most in need of attention first: the most serious unreviewed flag or the RADR level, then
   // the most recent, then the name; patients marked stable at the bottom (core.attention)
+  // who else sees each one (clinicians at other practices the patient said yes to), and who is
+  // primary when that's one of them
+  require(`${__hooks}/lib/links.js`).decorate($app, out, patients.concat(shared));
   s.core.sortByAttention(out);
   // a look at every patient on it (once a day each), written before the answer goes out
   s.auditOverview($app, e, out.map((row) => row.id));
@@ -265,7 +268,7 @@ routerAdd("POST", "/api/steady/assignments/{id}/cancel", (e) => {
   let a = null;
   try { a = $app.findRecordById("assignments", e.request.pathValue("id")); } catch (_) { a = null; }
   if (!a) throw new NotFoundError("Not found.");
-  s.ownPatient($app, e.auth.id, a.getString("patient"));
+  require(`${__hooks}/lib/links.js`).requireLocalPrimary($app, s.ownPatient($app, e.auth.id, a.getString("patient")));
   if (a.getString("status") !== "pending") throw s.badRequest("Only waiting activities can be cancelled.");
   a.set("status", "cancelled");
   $app.save(a);
@@ -498,6 +501,7 @@ routerAdd("POST", "/api/steady/assignments/{id}/complete", (e) => {
     n.set("status", "pending");
     n.set("note", a.getString("note"));
     n.set("repeat", a.getString("repeat"));
+    n.set("byName", a.getString("byName"));
     n.set("availableFrom", s.dateValue(next));
     $app.save(n);
   }
@@ -710,7 +714,9 @@ onRecordCreateRequest((e) => {
   const s = require(`${__hooks}/lib/server.js`);
   s.requireRole(e, "clinician");
   const r = e.record;
-  s.ownPatient(e.app, e.auth.id, r.getString("patient"));
+  const p = s.ownPatient(e.app, e.auth.id, r.getString("patient"));
+  // while a clinician at another practice is primary, only they send things (lib/links.js)
+  require(`${__hooks}/lib/links.js`).requireLocalPrimary(e.app, p);
   let inst = null;
   try { inst = e.app.findRecordById("instruments", r.getString("instrument")); } catch (_) { inst = null; }
   if (!inst) throw s.badRequest("Choose something to send.");
@@ -722,6 +728,7 @@ onRecordCreateRequest((e) => {
   r.set("completionId", "");
   r.set("completedAt", "");
   r.set("selfStarted", false);
+  r.set("byName", "");
   if (!r.getString("repeat")) r.set("repeat", "once");
   r.set("note", s.core.str(r.getString("note"), 280));
   e.next();
@@ -799,7 +806,7 @@ onRecordAfterCreateSuccess((e) => {
 }, "checkins");
 
 // Access logging: record each time a clinician reads patient data. Written from the records
-// actually returned (one row per patient), before the answer goes out, and if a row can't be
+// actually returned (one row, with each patient in it), before the answer goes out, and if a row can't be
 // written the read is refused: the filter's text is never trusted to say whose data it was.
 // Notifications count: a clinician's carry the patient's name and mood and anxiety ratings.
 onRecordsListRequest((e) => {
@@ -814,8 +821,9 @@ onRecordsListRequest((e) => {
     const seen = {};
     (e.records || []).forEach((r) => { const p = r ? r.getString("patient") : ""; if (p) seen[p] = (seen[p] || 0) + 1; });
     const ids = Object.keys(seen);
-    if (!ids.length) s.audit(e.app, e, "list." + e.collection.name, target, "", true);
-    ids.forEach((p) => s.audit(e.app, e, "list." + e.collection.name, (target ? target + " " : "") + "rows:" + seen[p], p, true));
+    const rows = ids.reduce((n, p) => n + seen[p], 0);
+    // one row for the list, with the patients in it
+    s.auditMany(e.app, e, "list." + e.collection.name, ids.length ? (target ? target + " " : "") + "rows:" + rows : target, ids, true);
   }
   e.next();
 }, "checkins", "assignments", "biometrics", "notifications");
@@ -953,6 +961,16 @@ cronAdd("steady_due_today", "0 5 * * *", () => {
     seen[p] = true;
     s.notify($app, { recipient: p, kind: "assigned", assignment: a.id, title: "Ready for today", body: "You have something to do today.", severity: "none" });
   });
+});
+
+// Every minute: daily check-in reminders that are due, in each patient's own time zone.
+cronAdd("steady_reminders", "* * * * *", () => {
+  const s = require(`${__hooks}/lib/server.js`);
+  try {
+    require(`${__hooks}/lib/reminders.js`).run($app, s.nowMs());
+  } catch (err) {
+    $app.logger().warn("steady: reminders failed", "error", String(err));
+  }
 });
 
 // 02:30 UTC daily: tidy up old notifications and stale devices. Audit log is kept.

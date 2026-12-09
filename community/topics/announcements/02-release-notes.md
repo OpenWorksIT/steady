@@ -43,7 +43,7 @@ Your app's version is at the bottom of Settings. The master clinician also sees 
 | 1.3.1 | 26 Nov 2026 | The AUDIT, the AWARE and two single questions on drug use and heavy drinking; fortnightly, monthly and quarterly repeats; tables in posts line up |
 | 1.3.2 | 27 Nov 2026 | Tiaan vd Merwe, who builds Steady, is in the forum by name, in every area clinicians see |
 | 1.3.3 | 27 Nov 2026 | A fix for 1.3.2: signing in to the forum from OpenWorks' own server |
-| 1.3.4 | next | Papers are written together as wikis: "Publishing a paper", in Research and studies, says how |
+| 1.3.4 | 1 Dec 2026 | Papers are written together as wikis: "Publishing a paper", in Research and studies, says how |
 
 1.0.1, 1.0.3 and 1.2.1 were never released on their own.
 

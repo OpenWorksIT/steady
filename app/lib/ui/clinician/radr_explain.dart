@@ -154,7 +154,9 @@ class _ExplainSheetState extends State<_ExplainSheet> {
         builder: (c, scroll) => Loader<Map<String, dynamic>>(
           key: _key,
           load: () => api.radrExplain(widget.patientId, day: widget.day),
-          builder: (c, x, _) => RadrExplainBody(x: x, focus: widget.focus, scroll: scroll, onReview: _review),
+          // a patient at another practice: read only there (their own practice reviews)
+          builder: (c, x, _) =>
+              RadrExplainBody(x: x, focus: widget.focus, scroll: scroll, onReview: isLinkedPatient(widget.patientId) ? null : _review),
         ),
       ),
     );
