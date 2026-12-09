@@ -1062,8 +1062,10 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
     check(E, "an ID number with the wrong check digit is refused", s == 400, r)
     s, r = call("POST", f"/api/steady/patients/{a}/id-number", doc1, {"kind": "sa", "number": sa_id})
     check(E, "their clinician adds a checked ID number, shown only by its last four", s == 200 and r.get("idNumber", {}).get("ending") == sa_id[-4:] and sa_id not in json.dumps(r), r)
+    # PocketBase ignores hidden fields in a patient's request (the update rule refuses them too)
     s, r = call("PATCH", f"/api/collections/users/records/{a}", patA, {"idNumber": "8001015009087"})
-    check(E, "a patient can't change it through the REST API", s in (400, 403, 404), r)
+    s2, held = call("GET", f"/api/collections/users/records/{a}", su)
+    check(E, "a patient can't change it through the REST API", s in (200, 400, 403, 404) and s2 == 200 and held.get("idNumber") == sa_id, [s, s2])
     s, r = call("GET", f"/api/collections/users/records/{a}", patA)
     check(E, "the REST API never sends it, not even to the patient", sa_id not in json.dumps(r) and "idNumber" not in r, r)
     s, logs = call("GET", "/api/collections/auditlog/records", su, query={"filter": f"action='patient.id-number' && patient='{a}'", "perPage": 10})
@@ -1111,7 +1113,7 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
         check(N, f"{col} isn't open through the REST API", s1 in (403, 404) and s2 in (403, 404), [s1, s2])
     s, r = call("PATCH", f"/api/collections/users/records/{a}", patA, {"primaryPeer": "elsewhere", "primaryLink": "x"})
     s2, me = call("GET", f"/api/collections/users/records/{a}", su)
-    check(N, "a patient can't set who their primary clinician is through the REST API", s in (400, 403, 404) and s2 == 200 and not me.get("primaryPeer"), [s, r, s2])
+    check(N, "a patient can't set who their primary clinician is through the REST API", s in (200, 400, 403, 404) and s2 == 200 and not me.get("primaryPeer") and not me.get("primaryLink"), [s, s2])
 
     # ---- a patient deleting their account (asked in the app, done by the practice)
     X = "account deletion"
