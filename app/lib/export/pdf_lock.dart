@@ -30,9 +30,7 @@ import 'lock_crypto.dart';
 
 /// Put on a document before it's saved: `PdfPasswordLock(doc.document, password)`.
 class PdfPasswordLock extends PdfEncryption {
-  PdfPasswordLock(PdfDocument document, String password, {Random? random})
-      : _random = random ?? Random.secure(),
-        super(document) {
+  PdfPasswordLock(super.pdfDocument, String password, {Random? random}) : _random = random ?? Random.secure() {
     _key = randomBytes(32, _random);
     final user = _passwordBytes(password);
     // the owner password is random and forgotten at once: nobody can take the lock off or

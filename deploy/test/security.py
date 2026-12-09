@@ -31,6 +31,22 @@ import devicelink
 import radrdata
 
 
+
+def random_sa_id():
+    """A made-up South African ID number that passes the checks (a real date, the Luhn digit)."""
+    import random as _r
+    born = f"{_r.randint(50, 99):02d}{_r.randint(1, 12):02d}{_r.randint(1, 28):02d}"
+    body = born + f"{_r.randint(0, 9999):04d}" + "08"
+    digits = [int(x) for x in body]
+    total = 0
+    for i, d in enumerate(reversed(digits)):
+        if i % 2 == 0:
+            d *= 2
+            if d > 9:
+                d -= 9
+        total += d
+    return body + str((10 - total % 10) % 10)
+
 def load_env():
     env = dict(os.environ)
     p = pathlib.Path(__file__).with_name(".env")
@@ -1033,9 +1049,28 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
     s, r = call("POST", f"/api/steady/admin/people/{d1}/active", doc1, {"active": False})
     check(O, "the master clinician can't stop their own account", s == 403, r)
 
-    # ---- exports
+    # ---- ID numbers: each export opens with one, so none without it
     E = "exports"
+    s, r = call("GET", f"/api/steady/patients/{a}/export", doc1)
+    check(E, "no export before the patient's ID number is on file", s == 409, r)
+    sa_id = random_sa_id()
+    s, r = call("POST", f"/api/steady/patients/{a}/id-number", doc2, {"kind": "sa", "number": sa_id})
+    check(E, "another clinician can't set a patient's ID number", s == 404, r)
+    s, r = call("POST", f"/api/steady/patients/{a}/id-number", patA, {"kind": "sa", "number": sa_id})
+    check(E, "a patient can't set their own ID number through the app", s == 403, r)
+    s, r = call("POST", f"/api/steady/patients/{a}/id-number", doc1, {"kind": "sa", "number": sa_id[:-1] + str((int(sa_id[-1]) + 1) % 10)})
+    check(E, "an ID number with the wrong check digit is refused", s == 400, r)
+    s, r = call("POST", f"/api/steady/patients/{a}/id-number", doc1, {"kind": "sa", "number": sa_id})
+    check(E, "their clinician adds a checked ID number, shown only by its last four", s == 200 and r.get("idNumber", {}).get("ending") == sa_id[-4:] and sa_id not in json.dumps(r), r)
+    s, r = call("PATCH", f"/api/collections/users/records/{a}", patA, {"idNumber": "8001015009087"})
+    check(E, "a patient can't change it through the REST API", s in (400, 403, 404), r)
+    s, r = call("GET", f"/api/collections/users/records/{a}", patA)
+    check(E, "the REST API never sends it, not even to the patient", sa_id not in json.dumps(r) and "idNumber" not in r, r)
+    s, logs = call("GET", "/api/collections/auditlog/records", su, query={"filter": f"action='patient.id-number' && patient='{a}'", "perPage": 10})
+    check(E, "the access log says it was added, never the number", items(logs) and all(sa_id not in json.dumps(i) for i in items(logs)), items(logs))
     s, ex = call("GET", f"/api/steady/patients/{a}/export", doc1)
+    check(E, "the export carries the file's password apart from the record", s == 200 and (ex.get("lock") or {}).get("value") == sa_id
+          and sa_id not in json.dumps(ex.get("patients")), ex.get("lock"))
     rec = (ex.get("patients") or [{}])[0]
     check(E, "the clinician exports a patient's record", s == 200 and len(rec.get("checkins", [])) >= 2 and rec.get("patient", {}).get("id") == a, list(ex))
     check(E, "the export carries questionnaire answers and the questions", any(x.get("answers") for x in rec.get("assessments", [])) and "phq9" in rec.get("instruments", {}), rec.get("assessments"))
