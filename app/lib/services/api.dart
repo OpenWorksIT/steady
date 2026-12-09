@@ -234,9 +234,15 @@ class Person {
 class AuditRow {
   final DateTime? at;
   final String actor, action, target, patient, ip;
-  AuditRow(this.at, this.actor, this.action, this.target, this.patient, this.ip);
+
+  /// A look at several patients at once (the patient list, an export of everyone): who was in
+  /// it. In a report for one patient, only them; [others] says how many more were in it.
+  final List<String> patients;
+  final int others;
+  AuditRow(this.at, this.actor, this.action, this.target, this.patient, this.ip, {this.patients = const [], this.others = 0});
   factory AuditRow.fromJson(Map<String, dynamic> j) => AuditRow(fromMs(j['at']), '${j['actor'] ?? ''}', '${j['action'] ?? ''}',
-      '${j['target'] ?? ''}', '${j['patient'] ?? ''}', '${j['ip'] ?? ''}');
+      '${j['target'] ?? ''}', '${j['patient'] ?? ''}', '${j['ip'] ?? ''}',
+      patients: asList(j['patients']).map((x) => '$x').toList(), others: (j['others'] as num?)?.toInt() ?? 0);
 }
 
 class Api {

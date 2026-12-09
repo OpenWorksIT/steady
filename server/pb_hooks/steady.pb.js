@@ -799,7 +799,7 @@ onRecordAfterCreateSuccess((e) => {
 }, "checkins");
 
 // Access logging: record each time a clinician reads patient data. Written from the records
-// actually returned (one row per patient), before the answer goes out, and if a row can't be
+// actually returned (one row, with each patient in it), before the answer goes out, and if a row can't be
 // written the read is refused: the filter's text is never trusted to say whose data it was.
 // Notifications count: a clinician's carry the patient's name and mood and anxiety ratings.
 onRecordsListRequest((e) => {
@@ -814,8 +814,9 @@ onRecordsListRequest((e) => {
     const seen = {};
     (e.records || []).forEach((r) => { const p = r ? r.getString("patient") : ""; if (p) seen[p] = (seen[p] || 0) + 1; });
     const ids = Object.keys(seen);
-    if (!ids.length) s.audit(e.app, e, "list." + e.collection.name, target, "", true);
-    ids.forEach((p) => s.audit(e.app, e, "list." + e.collection.name, (target ? target + " " : "") + "rows:" + seen[p], p, true));
+    const rows = ids.reduce((n, p) => n + seen[p], 0);
+    // one row for the list, with the patients in it
+    s.auditMany(e.app, e, "list." + e.collection.name, ids.length ? (target ? target + " " : "") + "rows:" + rows : target, ids, true);
   }
   e.next();
 }, "checkins", "assignments", "biometrics", "notifications");

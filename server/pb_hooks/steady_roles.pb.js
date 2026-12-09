@@ -86,7 +86,8 @@ routerAdd("GET", "/api/steady/audit", (e) => {
   const days = Math.max(1, Math.min(3660, Number(q.days) || 30));
   let filter = "created >= {:since}";
   const params = { since: s.dateValue(s.nowMs() - days * s.core.DAY).string() };
-  if (q.patient) { filter += " && (patient = {:p} || patientRef = {:p})"; params.p = s.core.str(q.patient, 20); }
+  const one = q.patient ? s.core.str(q.patient, 20) : "";
+  if (one) { filter += " && (patient = {:p} || patientRef = {:p} || patients ~ {:p})"; params.p = one; }
   if (q.actor) { filter += " && actor = {:a}"; params.a = s.core.str(q.actor, 20); }
   const names = {};
   const name = (id) => {
@@ -97,14 +98,22 @@ routerAdd("GET", "/api/steady/audit", (e) => {
     }
     return names[id];
   };
-  const rows = $app.findRecordsByFilter("auditlog", filter, "-created", 5000, 0, params).map((r) => ({
-    at: s.toMs(r, "created"),
-    actor: r.getString("actor") ? name(r.getString("actor")) : "(system)",
-    action: r.getString("action"),
-    target: r.getString("target"),
-    patient: r.getString("patient") ? name(r.getString("patient")) : "",
-    ip: r.getString("ip")
-  }));
+  const rows = $app.findRecordsByFilter("auditlog", filter, "-created", 5000, 0, params).map((r) => {
+    // a look at several patients at once is one row with them nested in it; looking for one
+    // patient, the list shows only them (the others aren't part of their request)
+    const all = s.auditPatients(r);
+    const shown = one && all.length > 1 ? all.filter((id) => id === one) : all;
+    return {
+      at: s.toMs(r, "created"),
+      actor: r.getString("actor") ? name(r.getString("actor")) : "(system)",
+      action: r.getString("action"),
+      target: r.getString("target"),
+      patient: r.getString("patient") ? name(r.getString("patient")) : (all.length === 1 ? name(all[0]) : ""),
+      patients: all.length > 1 ? shown.map(name) : [],
+      others: all.length > 1 ? all.length - shown.length : 0,
+      ip: r.getString("ip")
+    };
+  });
   s.audit($app, e, "audit.read", "days:" + days + (q.patient ? " patient" : "") + (q.actor ? " actor" : ""), q.patient ? s.core.str(q.patient, 20) : "");
   return e.json(200, { rows: rows, days: days, truncated: rows.length >= 5000 });
 }, $apis.requireAuth());

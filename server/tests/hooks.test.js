@@ -120,7 +120,13 @@ function makeRuntime(opts = {}) {
   }
   function filterRecords(name, filter, params) {
     const clauses = filter ? filter.split("&&") : [];
-    return (store[name] || []).filter((r) => clauses.every((c) => matchClause(r, c, params || {})));
+    // a clause may be a bracketed "a || b || c": any of them
+    const one = (r, c) => {
+      const t = c.trim();
+      if (t.startsWith("(") && t.endsWith(")") && t.indexOf("||") > 0) return t.slice(1, -1).split("||").some((x) => matchClause(r, x, params || {}));
+      return matchClause(r, c, params || {});
+    };
+    return (store[name] || []).filter((r) => clauses.every((c) => one(r, c)));
   }
   function sortRecords(list, sort) {
     if (!sort) return list;
@@ -885,10 +891,14 @@ test("security: clinician reads of watch data are audited", () => {
   assert.deepEqual(rows.map((r) => r.getString("patient")), [p1.id]);
   assert.equal(rows[0].getString("action"), "list.biometrics");
   assert.match(rows[0].getString("target"), /filter: patient rows:2/);
-  // one row per patient when a list spans several
+  // one row when a list spans several patients, with them nested in it
   before = rt.store.auditlog.length;
-  list("", [row(p1.id), row(p2.id)]);
-  assert.deepEqual(rt.store.auditlog.slice(before).map((r) => r.getString("patient")).sort(), [p1.id, p2.id].sort());
+  list("", [row(p1.id), row(p2.id), row(p2.id)]);
+  rows = rt.store.auditlog.slice(before);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].getString("patient"), "");
+  assert.deepEqual(rows[0].getString("patients").split(" "), [p1.id, p2.id].sort());
+  assert.match(rows[0].getString("target"), /rows:3 patients:2/);
   // an empty answer is still logged, without a patient
   before = rt.store.auditlog.length;
   list("", []);
@@ -3163,4 +3173,50 @@ test("ops: rename and move a staff account, and remove an OpenWorks support acco
   // a patient's address isn't changed this way
   assert.equal(ops("", { email: "p@example.org", newEmail: "q@example.org" }).status, 400);
   assert.equal(rt.store.users.find((u) => u.id === pat.id).email(), "p@example.org");
+});
+
+test("audit: a look at several patients is one row with them nested, and each patient's request still finds it", () => {
+  const rt = makeRuntime({ env: ENV });
+  const doc = rt.makeUser({ name: "Dr Doc", role: "clinician", active: true, email: "d@x.test" });
+  const adm = rt.makeUser({ name: "Reception", role: "admin", active: true, email: "r@x.test" });
+  const pats = ["Ann", "Ben", "Cas"].map((n) => rt.makeUser({ name: n, role: "patient", clinician: doc.id, active: true, email: n + "@x.test" }));
+  const rowsOf = (action) => rt.store.auditlog.filter((a) => a.getString("action") === action);
+
+  // the patient list: one row for all three, written once a day
+  assert.equal(rt.call("GET", "/api/steady/overview", { auth: doc }).status, 200);
+  assert.equal(rowsOf("patients.overview").length, 1);
+  const ov = rowsOf("patients.overview")[0];
+  assert.equal(ov.getString("patient"), "");
+  assert.deepEqual(ov.getString("patients").split(" "), pats.map((p) => p.id).sort());
+  assert.match(ov.getString("target"), /^daily patients:3$/);
+  rt.call("GET", "/api/steady/overview", { auth: doc });
+  assert.equal(rowsOf("patients.overview").length, 1, "the same day: no second row");
+  // a new patient later that day: one more row, with only them
+  const dee = rt.makeUser({ name: "Dee", role: "patient", clinician: doc.id, active: true, email: "dee@x.test" });
+  rt.call("GET", "/api/steady/overview", { auth: doc });
+  assert.equal(rowsOf("patients.overview").length, 2);
+  assert.equal(rowsOf("patients.overview")[1].getString("patient"), dee.id);
+
+  // an export of everyone: one row
+  assert.equal(rt.call("GET", "/api/steady/export", { auth: doc }).status, 200);
+  assert.equal(rowsOf("patients.export").length, 1);
+  assert.equal(rowsOf("patients.export")[0].getString("patients").split(" ").length, 4);
+
+  // the report: the nested names, all of them
+  const all = rt.call("GET", "/api/steady/audit", { auth: adm, query: { days: 7 } });
+  assert.equal(all.status, 200);
+  const listRow = all.data.rows.find((r) => r.action === "patients.overview" && r.patients.length);
+  assert.deepEqual(listRow.patients.slice().sort(), ["Ann", "Ben", "Cas"]);
+  assert.equal(listRow.others, 0);
+  // one patient's access request: the nested rows are found, showing only them
+  const ben = rt.call("GET", "/api/steady/audit", { auth: adm, query: { days: 7, patient: pats[1].id } });
+  assert.equal(ben.status, 200);
+  const benList = ben.data.rows.find((r) => r.action === "patients.overview");
+  assert.ok(benList, "the patient list row is found for Ben");
+  assert.deepEqual(benList.patients, ["Ben"]);
+  assert.equal(benList.others, 2);
+  const benExport = ben.data.rows.find((r) => r.action === "patients.export");
+  assert.deepEqual(benExport.patients, ["Ben"]);
+  assert.equal(benExport.others, 3);
+  assert.ok(!ben.data.rows.some((r) => r.action === "patients.overview" && r.patient === "Dee"), "Dee's own row isn't Ben's");
 });
