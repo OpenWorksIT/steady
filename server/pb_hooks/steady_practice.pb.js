@@ -663,6 +663,10 @@ routerAdd("GET", "/api/steady/patients/{id}/export", (e) => {
   const r = require(`${__hooks}/lib/records.js`);
   s.requireRole(e, "clinician");
   const p = s.ownPatient($app, e.auth.id, e.request.pathValue("id"));
+  // every file opens with the patient's ID number (or, for AI note-taking, needs it on file)
+  if (!p.getString("idNumber")) {
+    throw new ApiError(409, "Add " + s.displayName(p) + "'s ID number first (Patient settings > ID number): every export opens with it.", { code: "id-number-needed" });
+  }
   require(`${__hooks}/lib/devices.js`).requireConfirmed(e, "an export");
   const q = e.requestInfo().query || {};
   const joined = s.toMs(p, "created");
@@ -673,6 +677,8 @@ routerAdd("GET", "/api/steady/patients/{id}/export", (e) => {
     practice: require(`${__hooks}/lib/brand.js`).current().name,
     clinician: e.auth.getString("name"),
     generatedAt: r.iso(s.nowMs()),
+    // the file's password, never printed in it
+    lock: { kind: p.getString("idKind") || "sa", value: p.getString("idNumber") },
     patients: [rec]
   });
 }, $apis.requireAuth());
@@ -718,8 +724,11 @@ routerAdd("GET", "/api/steady/export", (e) => {
   const EXPORT_RADR = 100;
   const q = e.requestInfo().query || {};
   const span = r.range(q, 3660, 365);
-  const list = $app.findRecordsByFilter("users", "role = 'patient' && clinician = {:c}", "name", EXPORT_MAX + 1, 0, { c: e.auth.id });
-  if (list.length > EXPORT_MAX) {
+  const everyone = $app.findRecordsByFilter("users", "role = 'patient' && clinician = {:c}", "name", EXPORT_MAX + 1, 0, { c: e.auth.id });
+  // no export for anyone without their ID number on file: they're left out, and the app says who
+  const list = everyone.filter((p) => p.getString("idNumber"));
+  const leftOut = everyone.filter((p) => !p.getString("idNumber")).map((p) => s.displayName(p));
+  if (everyone.length > EXPORT_MAX) {
     throw s.badRequest("That's more patients than the app can export at once (over " + EXPORT_MAX + "). Export patients one at a time, or ask OpenWorks IT for a full export.");
   }
   // RADR is worked out per patient and is slow in bulk; past EXPORT_RADR patients it's left out
@@ -733,7 +742,8 @@ routerAdd("GET", "/api/steady/export", (e) => {
     practice: require(`${__hooks}/lib/brand.js`).current().name,
     clinician: e.auth.getString("name"),
     generatedAt: r.iso(s.nowMs()),
-    patients: out
+    patients: out,
+    leftOut: leftOut
   });
 }, $apis.requireAuth());
 

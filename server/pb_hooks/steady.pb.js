@@ -956,6 +956,16 @@ cronAdd("steady_due_today", "0 5 * * *", () => {
   });
 });
 
+// Every minute: daily check-in reminders that are due, in each patient's own time zone.
+cronAdd("steady_reminders", "* * * * *", () => {
+  const s = require(`${__hooks}/lib/server.js`);
+  try {
+    require(`${__hooks}/lib/reminders.js`).run($app, s.nowMs());
+  } catch (err) {
+    $app.logger().warn("steady: reminders failed", "error", String(err));
+  }
+});
+
 // 02:30 UTC daily: tidy up old notifications and stale devices. Audit log is kept.
 cronAdd("steady_cleanup", "30 2 * * *", () => {
   const s = require(`${__hooks}/lib/server.js`);

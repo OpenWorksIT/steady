@@ -1446,7 +1446,7 @@ test("exports keep every watch day of a long history, newest included", () => {
   const doc = rt.makeUser({ name: "Dr", role: "clinician", active: true, email: "d@example.org" });
   const DAY = 86400000;
   const joined = new Date(rt.now() - 1200 * DAY).toISOString().replace("T", " ");
-  const p = rt.makeUser({ name: "Long", role: "patient", active: true, clinician: doc.id, email: "l@example.org", created: joined, wearableConsentAt: joined });
+  const p = rt.makeUser({ name: "Long", role: "patient", active: true, clinician: doc.id, email: "l@example.org", created: joined, wearableConsentAt: joined, idNumber: "8001015009087", idKind: "sa" });
   const days = [];
   for (let i = 1100; i >= 0; i--) days.push(new Date(rt.now() - i * DAY).toISOString().slice(0, 10));
   days.forEach((d) => rt.makeRecord("biometrics", { patient: p.id, day: d, values: JSON.stringify({ steps: 5000 }) }));
@@ -1741,7 +1741,7 @@ test("RADR baseline started again: from a chosen day, with who and why; undone t
   const rt = makeRuntime({ env: ENV });
   const doc = rt.makeUser({ name: "Dr Demo", role: "clinician", active: true, email: "dr@example.org" });
   const col = rt.makeUser({ name: "Dr Colleague", role: "clinician", active: true, email: "col@example.org" });
-  const c = rt.makeUser({ name: "Demo C", role: "patient", clinician: doc.id, active: true, email: "c@example.org", tzOffset: 120 });
+  const c = rt.makeUser({ name: "Demo C", role: "patient", clinician: doc.id, active: true, email: "c@example.org", tzOffset: 120, idNumber: "8001015009087", idKind: "sa" });
   c.set("wearableConsentAt", "2026-09-01 00:00:00.000Z");
   rt.app.save(c);
   G.generate(rt.now(), 120).find((p) => p.key === "disruption").days.forEach((d) => rt.makeRecord("biometrics", { patient: c.id, day: d.day, values: d.values }));
@@ -1795,7 +1795,7 @@ test("care: answers waiting for review first, then RADR; stable at the bottom, a
   const rt = makeRuntime({ env: ENV });
   const doc = rt.makeUser({ name: "Dr Demo", role: "clinician", active: true, email: "dr@example.org" });
   const col = rt.makeUser({ name: "Dr Colleague", role: "clinician", active: true, email: "col@example.org" });
-  const mk = (name) => rt.makeUser({ name, role: "patient", clinician: doc.id, active: true, email: name.replace(/ /g, "").toLowerCase() + "@example.org", tzOffset: 120 });
+  const mk = (name) => rt.makeUser({ name, role: "patient", clinician: doc.id, active: true, email: name.replace(/ /g, "").toLowerCase() + "@example.org", tzOffset: 120, idNumber: "8001015009087", idKind: "sa" });
   const a = mk("Demo A"), b = mk("Demo B"), c = mk("Demo C");
   // Demo B: three low check-ins (a "warn" flag). Demo C: the acute sleep disruption watch data.
   for (let i = 0; i < 3; i++) { rt.tick(3600e3); assert.equal(rt.create("checkins", b, { patient: b.id, mood: 2, anxiety: 3, sleep: 3, energy: 3 }).status, 200); }
@@ -3179,7 +3179,7 @@ test("audit: a look at several patients is one row with them nested, and each pa
   const rt = makeRuntime({ env: ENV });
   const doc = rt.makeUser({ name: "Dr Doc", role: "clinician", active: true, email: "d@x.test" });
   const adm = rt.makeUser({ name: "Reception", role: "admin", active: true, email: "r@x.test" });
-  const pats = ["Ann", "Ben", "Cas"].map((n) => rt.makeUser({ name: n, role: "patient", clinician: doc.id, active: true, email: n + "@x.test" }));
+  const pats = ["Ann", "Ben", "Cas"].map((n) => rt.makeUser({ name: n, role: "patient", clinician: doc.id, active: true, email: n + "@x.test", idNumber: "8001015009087", idKind: "sa" }));
   const rowsOf = (action) => rt.store.auditlog.filter((a) => a.getString("action") === action);
 
   // the patient list: one row for all three, written once a day
@@ -3192,7 +3192,7 @@ test("audit: a look at several patients is one row with them nested, and each pa
   rt.call("GET", "/api/steady/overview", { auth: doc });
   assert.equal(rowsOf("patients.overview").length, 1, "the same day: no second row");
   // a new patient later that day: one more row, with only them
-  const dee = rt.makeUser({ name: "Dee", role: "patient", clinician: doc.id, active: true, email: "dee@x.test" });
+  const dee = rt.makeUser({ name: "Dee", role: "patient", clinician: doc.id, active: true, email: "dee@x.test", idNumber: "8001015009087", idKind: "sa" });
   rt.call("GET", "/api/steady/overview", { auth: doc });
   assert.equal(rowsOf("patients.overview").length, 2);
   assert.equal(rowsOf("patients.overview")[1].getString("patient"), dee.id);
@@ -3219,4 +3219,143 @@ test("audit: a look at several patients is one row with them nested, and each pa
   assert.deepEqual(benExport.patients, ["Ben"]);
   assert.equal(benExport.others, 3);
   assert.ok(!ben.data.rows.some((r) => r.action === "patients.overview" && r.patient === "Dee"), "Dee's own row isn't Ben's");
+});
+
+test("ID numbers: the clinician adds a checked one; no export without it; each file's password, never in the log", () => {
+  const rt = makeRuntime({ env: ENV });
+  const doc = rt.makeUser({ name: "Dr Doc", role: "clinician", active: true, email: "d@x.test" });
+  const other = rt.makeUser({ name: "Dr Other", role: "clinician", active: true, email: "o@x.test" });
+  const adm = rt.makeUser({ name: "Reception", role: "admin", active: true, email: "r@x.test" });
+  const ann = rt.makeUser({ name: "Ann", role: "patient", clinician: doc.id, active: true, email: "ann@x.test" });
+  const ben = rt.makeUser({ name: "Ben", role: "patient", clinician: doc.id, active: true, email: "ben@x.test" });
+  const set = (who, p, kind, number) => rt.call("POST", `/api/steady/patients/${p.id}/id-number`, { auth: who, body: { kind, number } });
+
+  // no export yet: the clinician is told what to do
+  const none = rt.call("GET", `/api/steady/patients/${ann.id}/export`, { auth: doc });
+  assert.equal(none.status, 409);
+  assert.equal(none.data.code, "id-number-needed");
+  assert.deepEqual(rt.call("GET", `/api/steady/patients/${ann.id}/id-number`, { auth: doc }).data.idNumber, null);
+
+  // checked: 13 digits, a real date, the check digit
+  assert.equal(set(doc, ann, "sa", "8001015009088").status, 400);
+  assert.equal(set(doc, ann, "sa", "8013015009087").status, 400);
+  assert.equal(set(doc, ann, "sa", "12345").status, 400);
+  assert.equal(set(doc, ann, "nope", "8001015009087").status, 400);
+  // only their own clinician
+  assert.equal(set(other, ann, "sa", "8001015009087").status, 404);
+  assert.equal(set(adm, ann, "sa", "8001015009087").status, 403);
+  const ok = set(doc, ann, "sa", "800101 5009 087");
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.data.idNumber, { kind: "sa", label: "South African ID", ending: "9087" });
+  assert.equal(rt.store.users.find((u) => u.id === ann.id).getString("idNumber"), "8001015009087");
+  // one number, one patient on a server
+  assert.equal(set(doc, ben, "sa", "8001015009087").status, 409);
+  assert.equal(set(doc, ben, "passport", "a12 345-678").status, 200);
+  assert.equal(rt.store.users.find((u) => u.id === ben.id).getString("idNumber"), "A12345678");
+  // the access log says it was added, never what it is
+  const logged = rt.store.auditlog.filter((a) => a.getString("action") === "patient.id-number");
+  assert.deepEqual(logged.map((a) => a.getString("target")), ["added:sa", "added:passport"]);
+  assert.ok(!rt.store.auditlog.some((a) => /8001015009087|A12345678/.test(a.getString("target"))));
+
+  // the export carries its password, apart from the record
+  const ex = rt.call("GET", `/api/steady/patients/${ann.id}/export`, { auth: doc });
+  assert.equal(ex.status, 200);
+  assert.deepEqual(ex.data.lock, { kind: "sa", value: "8001015009087" });
+  assert.ok(!/8001015009087/.test(JSON.stringify(ex.data.patients)), "the number isn't in the record itself");
+
+  // everyone: only those with a number, and who was left out
+  const cas = rt.makeUser({ name: "Cas", role: "patient", clinician: doc.id, active: true, email: "cas@x.test" });
+  const all = rt.call("GET", "/api/steady/export", { auth: doc });
+  assert.equal(all.status, 200);
+  assert.deepEqual(all.data.patients.map((p) => p.patient.name).sort(), ["Ann", "Ben"]);
+  assert.deepEqual(all.data.leftOut, ["Cas"]);
+  assert.equal(all.data.lock, undefined, "the clinician chooses the password for everyone's file");
+  assert.ok(cas);
+});
+
+test("reminders: off until the clinician sets a time; once a day, only if they haven't checked in, never late", () => {
+  // 14 Oct 2026, 10:00 UTC: 12:00 for a patient in South Africa
+  const rt = makeRuntime({ env: ENV });
+  const MIN = 60000, HOUR = 60 * MIN;
+  const doc = rt.makeUser({ name: "Dr Doc", role: "clinician", active: true, email: "d@x.test" });
+  const other = rt.makeUser({ name: "Dr Other", role: "clinician", active: true, email: "o@x.test" });
+  const pat = rt.makeUser({ name: "Pat", role: "patient", clinician: doc.id, active: true, email: "p@x.test", tzOffset: 120 });
+  rt.makeRecord("devices", { user: pat.id, platform: "android", provider: "fcm", token: "pat-token" });
+  const set = (who, at) => rt.call("POST", `/api/steady/patients/${pat.id}/reminder`, { auth: who, body: { at } });
+  const pushed = () => rt.pushes.filter((x) => x.targets.some((t) => t.token === "pat-token")).length;
+  const minute = () => rt.crons.steady_reminders();
+
+  // off to begin with, and nothing goes out
+  const v0 = rt.call("GET", `/api/steady/patients/${pat.id}/reminder`, { auth: doc });
+  assert.equal(v0.status, 200);
+  assert.equal(v0.data.on, false);
+  assert.equal(v0.data.participation.checkedIn, 0);
+  minute();
+  assert.equal(pushed(), 0);
+
+  // only their own clinician sets it, as HH:MM
+  assert.equal(set(other, "12:30").status, 404);
+  assert.equal(set(pat, "12:30").status, 403);
+  assert.equal(set(doc, "25:00").status, 400);
+  const on = set(doc, "12:30");
+  assert.equal(on.status, 200);
+  assert.equal(on.data.on, true);
+  assert.equal(on.data.at, "12:30");
+  assert.equal(on.data.setBy, "Dr Doc");
+  assert.ok(rt.store.auditlog.some((a) => a.getString("action") === "patient.reminder" && a.getString("target") === "on 12:30"));
+
+  // at 12:29 nothing; at 12:30 one push with nothing in it; never twice a day
+  rt.tick(29 * MIN);
+  minute();
+  assert.equal(pushed(), 0);
+  rt.tick(MIN);
+  minute();
+  assert.equal(pushed(), 1);
+  // the relay is told which device and nothing else
+  assert.deepEqual(Object.keys(rt.pushes[rt.pushes.length - 1]), ["targets"]);
+  rt.tick(MIN);
+  minute();
+  rt.tick(3 * HOUR);
+  minute();
+  assert.equal(pushed(), 1);
+
+  // the next day they check in in the morning: no reminder
+  rt.tick(24 * HOUR - 3 * HOUR - 31 * MIN - 3 * HOUR); // 09:00 the next day
+  rt.makeRecord("checkins", { patient: pat.id, mood: 3, anxiety: 3, sleep: 3, energy: 3 });
+  rt.tick(3 * HOUR + 30 * MIN); // 12:30
+  minute();
+  assert.equal(pushed(), 1);
+  const v1 = rt.call("GET", `/api/steady/patients/${pat.id}/reminder`, { auth: doc });
+  assert.equal(v1.data.participation.checkedIn, 1);
+
+  // the day after, the server is down until 15:00: two and a half hours late is too late
+  rt.tick(24 * HOUR + 2 * HOUR + 30 * MIN);
+  minute();
+  assert.equal(pushed(), 1);
+  // ...but an hour late still counts (the following day)
+  rt.tick(22 * HOUR); // 13:00
+  minute();
+  assert.equal(pushed(), 2);
+
+  // a time already past today starts tomorrow, not the moment it's set
+  rt.tick(HOUR); // 14:00
+  assert.equal(set(doc, "13:45").status, 200);
+  minute();
+  assert.equal(pushed(), 2);
+
+  // off: nothing more, ever
+  assert.equal(set(doc, "").status, 200);
+  assert.ok(rt.store.auditlog.some((a) => a.getString("action") === "patient.reminder" && a.getString("target") === "off"));
+  rt.tick(24 * HOUR);
+  minute();
+  assert.equal(pushed(), 2);
+  assert.equal(rt.call("GET", `/api/steady/patients/${pat.id}/reminder`, { auth: doc }).data.on, false);
+
+  // archived or stopped patients get none
+  assert.equal(set(doc, "12:30").status, 200);
+  const p = rt.store.users.find((u) => u.id === pat.id);
+  p.set("careStatus", "archived");
+  rt.tick(24 * HOUR);
+  minute();
+  assert.equal(pushed(), 2);
 });

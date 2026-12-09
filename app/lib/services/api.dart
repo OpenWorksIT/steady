@@ -230,6 +230,29 @@ class Person {
   bool get isSupport => role == 'support';
 }
 
+/// What a screen shows of a patient's ID number: its kind and last four characters.
+class PatientIdNumber {
+  final String kind, label, ending;
+  PatientIdNumber(this.kind, this.label, this.ending);
+  factory PatientIdNumber.fromJson(Map<String, dynamic> j) =>
+      PatientIdNumber('${j['kind'] ?? ''}', '${j['label'] ?? ''}', '${j['ending'] ?? ''}');
+}
+
+/// A patient's daily check-in reminder (off unless their clinician sets a time), with how many of
+/// the last [days] days they checked in on.
+class PatientReminder {
+  final bool on;
+  final String at, setBy;
+  final DateTime? setAt, lastCheckin;
+  final int days, checkedIn;
+  PatientReminder(this.on, this.at, this.setBy, this.setAt, this.lastCheckin, this.days, this.checkedIn);
+  factory PatientReminder.fromJson(Map<String, dynamic> j) {
+    final p = asMap(j['participation']);
+    return PatientReminder(j['on'] == true, '${j['at'] ?? ''}', '${j['setBy'] ?? ''}', fromMs(j['setAt']), fromMs(p['last']),
+        (p['days'] as num?)?.toInt() ?? 14, (p['checkedIn'] as num?)?.toInt() ?? 0);
+  }
+}
+
 /// One line of the audit report.
 class AuditRow {
   final DateTime? at;
@@ -994,6 +1017,27 @@ class Api {
       pb.send('/api/steady/patients/$patientId/notes', method: 'POST', body: {'text': text});
 
   /// status: '' (seeing them), 'stable' or 'archived'.
+  /// The patient's ID number as the clinician's screens show it (kind and last four), or null.
+  Future<PatientIdNumber?> idNumber(String patientId) async {
+    final res = await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/id-number');
+    return res['idNumber'] is Map ? PatientIdNumber.fromJson(asMap(res['idNumber'])) : null;
+  }
+
+  /// kind: "sa" (South African ID, checked by the server) or "passport" (passport or other ID).
+  Future<PatientIdNumber?> setIdNumber(String patientId, {required String kind, required String number}) async {
+    final res = await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/id-number',
+        method: 'POST', body: {'kind': kind, 'number': number});
+    return res['idNumber'] is Map ? PatientIdNumber.fromJson(asMap(res['idNumber'])) : null;
+  }
+
+  /// The patient's daily check-in reminder and how often they've checked in lately.
+  Future<PatientReminder> reminder(String patientId) async =>
+      PatientReminder.fromJson(await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/reminder'));
+
+  /// [at]: "HH:MM" in the patient's own time, or empty to switch it off.
+  Future<PatientReminder> setReminder(String patientId, String at) async => PatientReminder.fromJson(
+      await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/reminder', method: 'POST', body: {'at': at}));
+
   Future<void> setCareStatus(String patientId, String status) =>
       pb.send('/api/steady/patients/$patientId/care', method: 'POST', body: {'status': status});
 

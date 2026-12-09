@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app_state.dart';
+import '../../export/export_actions.dart';
 import '../../models.dart';
 import '../../services/api.dart';
 import '../theme.dart';
@@ -188,8 +189,12 @@ class _Settings {
   final List<Map<String, dynamic>> exclusions;
   /// the RADR baseline started again: {from, by, at, reason}, or empty
   final Map<String, dynamic> baseline;
-  _Settings(this.careStatus, this.exclusions, this.baseline);
+  final PatientIdNumber? idNumber;
+  final PatientReminder reminder;
+  _Settings(this.careStatus, this.exclusions, this.baseline, this.idNumber, this.reminder);
 }
+
+String _hhmm(TimeOfDay t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 String radrDayText(DateTime d) => '${d.day} ${_months[d.month - 1]} ${d.year}';
@@ -207,9 +212,49 @@ class _PatientSettingsScreenState extends State<PatientSettingsScreen> {
 
   Future<_Settings> _load() async {
     final api = AppScope.api(context);
-    final r = await Future.wait([api.patientSummary(widget.patientId), api.radr(widget.patientId, days: 14)]);
+    final r = await Future.wait<Object?>([
+      api.patientSummary(widget.patientId),
+      api.radr(widget.patientId, days: 14),
+      api.idNumber(widget.patientId),
+      api.reminder(widget.patientId),
+    ]);
     final radr = r[1] as Map<String, dynamic>;
-    return _Settings((r[0] as PatientSummary).careStatus, asList(radr['exclusions']).map(asMap).toList(), asMap(radr['baseline']));
+    return _Settings((r[0] as PatientSummary).careStatus, asList(radr['exclusions']).map(asMap).toList(), asMap(radr['baseline']),
+        r[2] as PatientIdNumber?, r[3] as PatientReminder);
+  }
+
+  Future<void> _idNumber(PatientIdNumber? current) async {
+    final saved = await editIdNumber(context, widget.patientId, current: current);
+    if (saved != null && mounted) {
+      showSnack(context, 'ID number saved');
+      setState(() => _key = UniqueKey());
+    }
+  }
+
+  /// Sets the reminder's time (asking for it), or switches it off.
+  Future<void> _reminder(bool on, String current) async {
+    final api = AppScope.api(context);
+    var at = '';
+    if (on) {
+      final parts = current.split(':');
+      final t = await showTimePicker(
+        context: context,
+        helpText: 'Remind ${widget.name} at (their time)',
+        initialTime: parts.length == 2
+            ? TimeOfDay(hour: int.tryParse(parts[0]) ?? 19, minute: int.tryParse(parts[1]) ?? 0)
+            : const TimeOfDay(hour: 19, minute: 0),
+      );
+      if (t == null || !mounted) return;
+      at = _hhmm(t);
+    }
+    try {
+      await api.setReminder(widget.patientId, at);
+      if (!mounted) return;
+      showSnack(context, at.isEmpty ? 'Reminder off' : 'Reminder set for $at, their time');
+      setState(() => _key = UniqueKey());
+    } catch (e) {
+      if (mounted) showSnack(context, errorText(e));
+    }
   }
 
   /// Starts the RADR baseline again from a chosen day (with why), or goes back to all their data.
@@ -359,7 +404,44 @@ class _PatientSettingsScreenState extends State<PatientSettingsScreen> {
                   subtitle: Text(what),
                   onTap: st.careStatus == value ? null : () => _status(value),
                 );
+            final rem = st.reminder;
             return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 28), children: [
+              const SectionHeader('Daily check-in reminder'),
+              Text(
+                'Checked in on ${rem.checkedIn} of the last ${rem.days} days'
+                '${rem.lastCheckin == null ? '' : ', most recently ${relTime(rem.lastCheckin)}'}.',
+                style: context.tt.bodyMedium,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Remind them every day'),
+                subtitle: Text(rem.on
+                    ? 'At ${rem.at}, their time, if they haven\'t checked in yet that day. Set by ${rem.setBy}.'
+                    : 'Off. Their phone gets one notification a day at a time you choose, only if they haven\'t checked in yet.'),
+                value: rem.on,
+                onChanged: (v) => _reminder(v, rem.at),
+              ),
+              if (rem.on)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(onPressed: () => _reminder(true, rem.at), icon: const Icon(Icons.schedule), label: const Text('Change the time')),
+                ),
+              Text(
+                'Pick the time that suits them, when they usually have a quiet minute. Like every Steady notification, it says only '
+                '"New notification": nothing on their lock screen says what it is.',
+                style: context.tt.bodySmall?.copyWith(color: context.sc.ink2),
+              ),
+              const SizedBox(height: 16),
+              const SectionHeader('ID number'),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(st.idNumber == null ? Icons.badge_outlined : Icons.verified_user_outlined,
+                    color: st.idNumber == null ? context.sc.warn : context.cs.primary),
+                title: Text(st.idNumber == null ? 'Not added yet' : '${st.idNumber!.label} ending ${st.idNumber!.ending}'),
+                subtitle: const Text('Needed before any export: each PDF report and workbook opens only with it.'),
+                trailing: TextButton(onPressed: () => _idNumber(st.idNumber), child: Text(st.idNumber == null ? 'Add' : 'Change')),
+              ),
+              const SizedBox(height: 16),
               const SectionHeader('Where they are in your work'),
               status('', 'Seeing them', 'On your list in the usual order: those needing attention first.'),
               status('stable', 'Stable, ease off',
