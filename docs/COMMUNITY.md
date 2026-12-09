@@ -422,8 +422,9 @@ from its file name. One already in the forum is left as it is there (someone may
 it); `--update-topics` replaces it with its file. `--skip-topics` leaves them all alone.
 
 `community/drafts/` holds what isn't posted automatically: a welcome in Kempie's voice for him
-to post himself, and the private message every new member gets (`welcome-message.md`, applied as
-Discourse's welcome text).
+to post himself, the private message every new member gets (`welcome-message.md`, applied as
+Discourse's welcome text), and "Screen and social media monitoring" (Steady's position, with its
+evidence), for Kempie to endorse before he and Tiaan post it together in Research and studies.
 
 The topics describe Steady 1.1 (the Community tab first ships in it). VR Clinical Psychology
 signs off the science: Kempie reads the Science section before the community opens.
