@@ -84,6 +84,7 @@ routerAdd("POST", "/api/steady/patients/{id}/reminder", (e) => {
   const R = require(`${__hooks}/lib/reminders.js`);
   s.requireRole(e, "clinician");
   const p = s.ownPatient($app, e.auth.id, e.request.pathValue("id"));
+  require(`${__hooks}/lib/links.js`).requireLocalPrimary($app, p);
   const at = String(s.body(e).at || "");
   R.set($app, p, at, e.auth.getString("name"), s.nowMs());
   s.audit($app, e, "patient.reminder", at ? "on " + at : "off", p.id);

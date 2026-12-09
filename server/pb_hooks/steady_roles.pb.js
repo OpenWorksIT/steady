@@ -51,6 +51,7 @@ routerAdd("POST", "/api/steady/patients/{id}/remind-watch", (e) => {
   const manager = s.role(e) === "admin" || s.isMaster(e.auth);
   if (!p || p.getString("role") !== "patient" || !(manager || p.getString("clinician") === e.auth.id)) throw new NotFoundError("Patient not found.");
   if (s.toMs(p, "wearableConsentAt") === 0) throw s.badRequest("They don't share watch data.");
+  require(`${__hooks}/lib/links.js`).requireLocalPrimary($app, p);
   const recent = $app.findRecordsByFilter("notifications", "recipient = {:p} && kind = 'system' && title = {:t} && created >= {:s}", "", 1, 0,
     { p: p.id, t: "Reconnect your watch", s: s.dateValue(s.nowMs() - 12 * 3600000).string() });
   if (recent.length) throw s.badRequest("They were reminded in the last 12 hours.");
