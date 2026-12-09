@@ -100,6 +100,7 @@ routerAdd("GET", "/api/steady/linked/{id}/{what}", (e) => {
   const s = require(`${__hooks}/lib/server.js`);
   s.requireRole(e, "clinician");
   const what = e.request.pathValue("what");
+  require(`${__hooks}/lib/links.js`).remoteOf($app, e, e.request.pathValue("id"));
   if (["summary", "activity", "radr", "radr-explain", "biometrics", "instruments"].indexOf(what) < 0) throw new NotFoundError("Not found.");
   const out = require(`${__hooks}/lib/links.js`).readRemote($app, e, e.request.pathValue("id"), what, e.requestInfo().query || {});
   return e.json(200, out);
@@ -108,12 +109,15 @@ routerAdd("GET", "/api/steady/linked/{id}/{what}", (e) => {
 routerAdd("POST", "/api/steady/linked/{id}/act", (e) => {
   const s = require(`${__hooks}/lib/server.js`);
   s.requireRole(e, "clinician");
+  const L = require(`${__hooks}/lib/links.js`);
+  // only the clinician who asked: anyone else gets a 404 before anything else is checked
+  L.remoteOf($app, e, e.request.pathValue("id"));
   const b = s.body(e);
   const action = String(b.action || "");
   if (["assign", "cancel", "reminder", "remind-watch", "primary-request", "primary-answer", "leave"].indexOf(action) < 0) {
     throw s.badRequest("Steady doesn't know how to do that.");
   }
-  return e.json(200, require(`${__hooks}/lib/links.js`).actRemote($app, e, e.request.pathValue("id"), action, b));
+  return e.json(200, L.actRemote($app, e, e.request.pathValue("id"), action, b));
 }, $apis.requireAuth());
 
 /* ---------- the patient's own clinician here ---------- */
