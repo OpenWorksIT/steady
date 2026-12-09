@@ -3532,6 +3532,11 @@ test("network: a clinician elsewhere finds a patient only by exact ID number, se
   assert.ok(b.store.auditlog.some((r) => r.getString("action") === "peer.patient.summary" && r.getString("patient") === pat.id && /Dr X \(Practice A\)/.test(r.getString("target"))));
   assert.ok(a.store.auditlog.some((r) => r.getString("action") === "linked.patient.summary" && r.getString("actor") === x.id));
   assert.equal(a.call("GET", `/api/steady/linked/${rid}/radr`, { auth: x }).status, 200);
+  const act = a.call("GET", `/api/steady/linked/${rid}/activity`, { auth: x });
+  assert.equal(act.status, 200);
+  assert.equal(act.data.checkins.length, 1);
+  assert.deepEqual(Object.keys(act.data.checkins[0]).sort(), ["answeredAt", "anxiety", "collectionId", "collectionName", "created", "energy", "id", "mood", "note", "sleep"]);
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "peer.patient.activity" && r.getString("patient") === pat.id));
   assert.equal(a.call("GET", `/api/steady/linked/${rid}/biometrics`, { auth: x }).status, 200);
   assert.equal(a.call("GET", `/api/steady/linked/${rid}/notes`, { auth: x }).status, 404);
   // not the primary clinician: sends nothing

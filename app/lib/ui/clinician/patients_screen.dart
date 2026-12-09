@@ -5,14 +5,24 @@ import '../../app_state.dart';
 import '../../export/export_actions.dart';
 import '../../models.dart';
 import '../../services/api.dart';
+import '../../services/sharing.dart';
 import '../settings_screen.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'clinician_shell.dart';
 import 'invite_dialog.dart';
+import 'linked_patients.dart';
 import 'patient_detail_screen.dart';
 import 'radr_explain.dart';
 import '../brand.dart';
+
+/// The list: this practice's patients, and patients at other practices this clinician sees.
+class _Lists {
+  final List<PatientSummary> own;
+  final List<LinkedPatient> linked;
+  final bool network;
+  _Lists(this.own, this.linked, this.network);
+}
 
 class PatientsScreen extends StatefulWidget {
   final ClinicianBus bus;
@@ -72,13 +82,29 @@ class _PatientsScreenState extends State<PatientsScreen> with BusReload {
     }
   }
 
+  /// Patients at other practices come from their own practices' servers: one that can't be
+  /// reached doesn't hold up the list.
+  Future<_Lists> _load() async {
+    final api = AppScope.api(context);
+    final own = api.overview();
+    ({bool on, List<LinkedPatient> patients}) linked = (on: false, patients: const []);
+    try {
+      linked = await api.linkedPatients();
+    } catch (_) {/* shown as nothing from other practices */}
+    return _Lists(await own, linked.patients, linked.on);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final api = AppScope.api(context);
     return Scaffold(
       appBar: AppBar(
         title: const BrandedTitle(Text('Patients')),
         actions: [
+          IconButton(
+            tooltip: 'A patient from another practice',
+            icon: const Icon(Icons.person_search_outlined),
+            onPressed: () => addFromAnotherPractice(context, onAdded: reloadNow),
+          ),
           PopupMenuButton<String>(
             tooltip: 'Export',
             icon: const Icon(Icons.download_outlined),
@@ -95,11 +121,12 @@ class _PatientsScreenState extends State<PatientsScreen> with BusReload {
         icon: const Icon(Icons.person_add_alt),
         label: const Text('Invite'),
       ),
-      body: Loader<List<PatientSummary>>(
+      body: Loader<_Lists>(
         key: reloadKey,
-        load: api.overview,
-        builder: (context, list, reload) {
-          if (list.isEmpty) {
+        load: _load,
+        builder: (context, lists, reload) {
+          final list = lists.own;
+          if (list.isEmpty && lists.linked.isEmpty) {
             return ListView(padding: const EdgeInsets.all(24), children: [
               Text('No patients yet.', style: context.tt.titleMedium),
               const SizedBox(height: 6),
@@ -123,6 +150,17 @@ class _PatientsScreenState extends State<PatientsScreen> with BusReload {
                     },
                   ),
                 ),
+              if (lists.linked.isNotEmpty) ...[
+                const SectionHeader('From other practices'),
+                for (final p in lists.linked)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: LinkedPatientRow(p, onTap: () async {
+                      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => LinkedPatientScreen(patient: p)));
+                      reload();
+                    }),
+                  ),
+              ],
               const SizedBox(height: 6),
               InkWell(
                 onTap: () => showListOrder(context),
@@ -201,6 +239,20 @@ class _PatientRow extends StatelessWidget {
                       Icon(Icons.visibility_outlined, size: 13, color: context.sc.ink3),
                       const SizedBox(width: 3),
                       Text('Shared by ${p.owner}', style: context.tt.bodySmall?.copyWith(color: context.sc.ink3)),
+                    ]),
+                  // clinicians at other practices the patient lets see their Steady
+                  if (p.linked.isNotEmpty || p.primaryElsewhere != null)
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Padding(padding: const EdgeInsets.only(top: 1), child: Icon(Icons.hub_outlined, size: 13, color: context.sc.ink3)),
+                      const SizedBox(width: 3),
+                      Expanded(
+                        child: Text(
+                            [
+                              if (p.primaryElsewhere != null) 'Primary: ${p.primaryElsewhere!.name} (${p.primaryElsewhere!.practice})',
+                              if (p.linked.isNotEmpty) 'Also seen by ${p.linked.map((l) => '${l.name} (${l.practice})').join(', ')}',
+                            ].join(' · '),
+                            style: context.tt.bodySmall?.copyWith(color: context.sc.ink3)),
+                      ),
                     ]),
                   if (p.wearable.connected)
                     Row(children: [

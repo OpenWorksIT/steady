@@ -18,7 +18,7 @@
 //   GET  /api/steady/network                the practices in the network (names only), to choose from
 //   GET  /api/steady/linked                 the patients they asked to see, as they stand
 //   POST /api/steady/linked                 { practice, kind, number }: ask to see a patient there
-//   GET  /api/steady/linked/{id}/{what}     summary | radr | radr-explain | biometrics | instruments
+//   GET  /api/steady/linked/{id}/{what}     summary | activity | radr | radr-explain | biometrics | instruments
 //   POST /api/steady/linked/{id}/act        { action, ... } (lib/links.js act)
 //
 // For the patient's own clinician here:
@@ -100,7 +100,7 @@ routerAdd("GET", "/api/steady/linked/{id}/{what}", (e) => {
   const s = require(`${__hooks}/lib/server.js`);
   s.requireRole(e, "clinician");
   const what = e.request.pathValue("what");
-  if (["summary", "radr", "radr-explain", "biometrics", "instruments"].indexOf(what) < 0) throw new NotFoundError("Not found.");
+  if (["summary", "activity", "radr", "radr-explain", "biometrics", "instruments"].indexOf(what) < 0) throw new NotFoundError("Not found.");
   const out = require(`${__hooks}/lib/links.js`).readRemote($app, e, e.request.pathValue("id"), what, e.requestInfo().query || {});
   return e.json(200, out);
 }, $apis.requireAuth());

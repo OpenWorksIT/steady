@@ -297,7 +297,7 @@ function sync(app, e, peer, b) {
   };
 }
 
-/** Reads one granted patient's data for a clinician elsewhere: what = summary | radr |
+/** Reads one granted patient's data for a clinician elsewhere: what = summary | activity | radr |
  *  radr-explain | biometrics | instruments. Logged here before anything is read. */
 function read(app, e, peer, b) {
   var l = linkFor(app, peer, b);
@@ -340,6 +340,35 @@ function read(app, e, peer, b) {
     var v = w.view(app, s, p, q);
     s.audit(app, peerEvent(e), "peer.patient.biometrics", "by " + who + " " + v.from + ".." + v.to, p.id, true);
     return v;
+  }
+  if (what === "activity") {
+    // what was sent and answered (scores, not the answers themselves), and 14 days of check-ins,
+    // shaped like the records the app reads for a patient of its own practice
+    s.audit(app, peerEvent(e), "peer.patient.activity", "by " + who, p.id, true);
+    var insts = {};
+    var instrument = function (id) {
+      if (!(id in insts)) {
+        try {
+          var i = app.findRecordById("instruments", id);
+          insts[id] = { id: i.id, collectionId: "instruments", collectionName: "instruments", key: i.getString("key"), name: i.getString("name"),
+            kind: i.getString("kind"), definition: s.readJson(i, "definition"), builtin: i.getBool("builtin"), active: i.getBool("active") };
+        } catch (_) { insts[id] = null; }
+      }
+      return insts[id];
+    };
+    var assignments = app.findRecordsByFilter("assignments", "patient = {:p} && status != 'cancelled'", "-created", 60, 0, { p: p.id }).map(function (a) {
+      var inst = instrument(a.getString("instrument"));
+      return { id: a.id, collectionId: "assignments", collectionName: "assignments", instrument: a.getString("instrument"), status: a.getString("status"),
+        note: a.getString("note"), repeat: a.getString("repeat"), selfStarted: a.getBool("selfStarted"), created: a.getString("created"),
+        availableFrom: a.getString("availableFrom"), completedAt: a.getString("completedAt"), score: s.readJson(a, "score"),
+        byName: a.getString("byName"), expand: inst ? { instrument: inst } : {} };
+    });
+    var checkins = app.findRecordsByFilter("checkins", "patient = {:p} && created >= {:s}", "-created", 200, 0,
+      { p: p.id, s: s.dateValue(s.nowMs() - 15 * s.core.DAY).string() }).map(function (c) {
+      return { id: c.id, collectionId: "checkins", collectionName: "checkins", created: c.getString("created"), answeredAt: c.getString("answeredAt"),
+        mood: c.getInt("mood"), anxiety: c.getInt("anxiety"), sleep: c.getInt("sleep"), energy: c.getInt("energy"), note: c.getString("note") };
+    });
+    return { assignments: assignments, checkins: checkins };
   }
   if (what === "instruments") {
     // only for the primary clinician: what this server can send

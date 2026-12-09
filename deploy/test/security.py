@@ -1082,6 +1082,37 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
     s, logs = call("GET", "/api/collections/auditlog/records", su, query={"filter": f"actor='{d1}' && action~'export'", "perPage": 50})
     check(E, "exports are audit-logged", {"patient.export", "patients.export"} <= {i["action"] for i in items(logs)}, [i["action"] for i in items(logs)])
 
+    # ---- between practices (docs/SHARING.md): only signed calls from a known server; patients decide
+    N = "between practices"
+    fake = {"from": "elsewhere", "to": "here", "time": int(time.time() * 1000), "nonce": "abcdefghijklmnop1234",
+            "payload": json.dumps({"kind": "sa", "number": sa_id, "requestId": "a" * 24, "clinician": {"id": "x1", "name": "Dr Nobody"}}), "sig": "0" * 64}
+    for route in ("link-request", "sync", "patient", "act"):
+        s, r = call("POST", f"/api/steady/peer/{route}", None, {})
+        s2, r2 = call("POST", f"/api/steady/peer/{route}", None, fake)
+        check(N, f"/api/steady/peer/{route} answers an unsigned or forged call with a plain 404", s == 404 and s2 == 404 and sa_id not in json.dumps(r2), [s, s2])
+    s, net = call("GET", "/api/steady/network", doc1)
+    check(N, "a clinician sees the practices in the network by name only", s == 200 and all(set(p) <= {"id", "name"} for p in net.get("practices", [])), net)
+    if not net.get("on"):
+        s, r = call("POST", "/api/steady/linked", doc1, {"practice": "elsewhere", "kind": "sa", "number": sa_id})
+        check(N, "outside the network, nobody elsewhere can be asked for", s in (400, 502), r)
+    s, r = call("GET", "/api/steady/linked", patA)
+    check(N, "patients can't use the other-practice routes", s == 403, r)
+    s, r = call("GET", f"/api/steady/patients/{a}/links", doc2)
+    check(N, "another clinician can't see who else sees a patient", s == 404, r)
+    s, r = call("GET", f"/api/steady/patients/{a}/links", doc1)
+    check(N, "the patient's clinician sees where they're registered and that primary care is here", s == 200 and r.get("primary", {}).get("here") is True, r)
+    s, r = call("GET", "/api/steady/me/sharing", patA)
+    check(N, "a patient sees who asks to see their Steady (nobody yet)", s == 200 and r.get("asks") == [] and r.get("links") == [], r)
+    s, r = call("POST", "/api/steady/me/sharing", patA, {"link": "nosuchlink00000", "answer": "yes"})
+    check(N, "a patient can't answer a request that isn't theirs", s == 404, r)
+    for col in ("peerlinks", "remotepatients", "peernonces"):
+        s1, r1 = call("GET", f"/api/collections/{col}/records", patA)
+        s2, r2 = call("GET", f"/api/collections/{col}/records", doc1)
+        check(N, f"{col} isn't open through the REST API", s1 in (403, 404) and s2 in (403, 404), [s1, s2])
+    s, r = call("PATCH", f"/api/collections/users/records/{a}", patA, {"primaryPeer": "elsewhere", "primaryLink": "x"})
+    s2, me = call("GET", f"/api/collections/users/records/{a}", su)
+    check(N, "a patient can't set who their primary clinician is through the REST API", s in (400, 403, 404) and s2 == 200 and not me.get("primaryPeer"), [s, r, s2])
+
     # ---- a patient deleting their account (asked in the app, done by the practice)
     X = "account deletion"
     patX, x, _, xpw = patient(doc1, "Xola (delete)", "Xola", want_password=True)

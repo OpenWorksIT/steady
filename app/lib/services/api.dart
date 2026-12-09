@@ -230,6 +230,16 @@ class Person {
   bool get isSupport => role == 'support';
 }
 
+/// A patient at another practice, read through this practice's server (services/sharing.dart):
+/// their id on this clinician's screens is "peer:<request>".
+bool isLinkedPatient(String patientId) => patientId.startsWith('peer:');
+
+/// The route for one patient's [what]: their own practice's, or, for a patient at another
+/// practice, the one that reads it from there ([linked], when it's named differently).
+String patientRoute(String patientId, String what, {String? linked}) => isLinkedPatient(patientId)
+    ? '/api/steady/linked/${patientId.substring(5)}/${linked ?? what}'
+    : '/api/steady/patients/$patientId/$what';
+
 /// What a screen shows of a patient's ID number: its kind and last four characters.
 class PatientIdNumber {
   final String kind, label, ending;
@@ -829,7 +839,7 @@ class Api {
   }
 
   Future<PatientSummary> patientSummary(String patientId) async =>
-      PatientSummary.fromJson(await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/summary'));
+      PatientSummary.fromJson(await pb.send<Map<String, dynamic>>(patientRoute(patientId, 'summary')));
 
   Future<List<RecordModel>> _checkinRecords(String patientId, int days) async {
     final since = DateTime.now().toUtc().subtract(Duration(days: days)).toIso8601String().replaceFirst('T', ' ');
@@ -860,7 +870,7 @@ class Api {
 
   /// Daily watch values and the patient's own usual range. Dates are YYYY-MM-DD.
   Future<Biometrics> patientBiometrics(String patientId, {String? from, String? to}) async {
-    final res = await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/biometrics', query: {
+    final res = await pb.send<Map<String, dynamic>>(patientRoute(patientId, 'biometrics'), query: {
       'from': ?from,
       'to': ?to,
     });
@@ -1069,11 +1079,11 @@ class Api {
 
   /// RADR: daily domain scores against the patient's own normal, to improve care (radr_tab.dart).
   Future<Map<String, dynamic>> radr(String patientId, {int days = 56}) =>
-      pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/radr', query: {'days': '$days'});
+      pb.send<Map<String, dynamic>>(patientRoute(patientId, 'radr'), query: {'days': '$days'});
 
   /// One RADR day explained, with the data behind it (default: the latest rated day).
   Future<Map<String, dynamic>> radrExplain(String patientId, {String? day}) =>
-      pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/radr/explain', query: {'day': ?day});
+      pb.send<Map<String, dynamic>>(patientRoute(patientId, 'radr/explain', linked: 'radr-explain'), query: {'day': ?day});
 
   /// Marks a RADR flag on the latest day as reviewed: who and when, with an optional note.
   Future<void> reviewRadr(String patientId, String key, String note) =>
