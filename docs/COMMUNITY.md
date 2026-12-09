@@ -356,7 +356,7 @@ It:
   to Steady development
 - sets the site settings: sign-in required, sign-in through Steady only, earlier versions of
   edited posts visible to staff only (a wiki's are visible to its readers, as Discourse always
-  does: "Publishing a paper" says so), permanent delete allowed, daily backups (seven kept),
+  does: "Writing a paper together" says so), permanent delete allowed, daily backups (seven kept),
   personal messages for clinicians and OpenWorks (not practice administrators), and clinicians
   may make their own post a wiki, as a paper is written (1.3.4)
 - checks the pinned settings it can read back, and that no outside sign-in is enabled
