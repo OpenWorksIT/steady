@@ -86,12 +86,17 @@ class _PatientsScreenState extends State<PatientsScreen> with BusReload {
   /// reached doesn't hold up the list.
   Future<_Lists> _load() async {
     final api = AppScope.api(context);
-    final own = api.overview();
-    ({bool on, List<LinkedPatient> patients}) linked = (on: false, patients: const []);
-    try {
-      linked = await api.linkedPatients();
-    } catch (_) {/* shown as nothing from other practices */}
-    return _Lists(await own, linked.patients, linked.on);
+    Future<({bool on, List<LinkedPatient> patients})> linked() async {
+      try {
+        return await api.linkedPatients();
+      } catch (_) {
+        return (on: false, patients: const <LinkedPatient>[]); // shown as nothing from other practices
+      }
+    }
+
+    final r = await Future.wait<Object>([api.overview(), linked()]);
+    final l = r[1] as ({bool on, List<LinkedPatient> patients});
+    return _Lists(r[0] as List<PatientSummary>, l.patients, l.on);
   }
 
   @override
