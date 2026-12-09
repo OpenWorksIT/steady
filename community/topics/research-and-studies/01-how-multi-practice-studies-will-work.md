@@ -1,7 +1,7 @@
 # How multi-practice studies will work
 <!-- steady: pinned -->
 
-One reason for this community is that several practices, comparing notes, can learn what no single practice can. Studies across practices are planned, not running: nothing in Steady today sends data from one practice to another. This topic sets out what is already decided and what is still open, so that the design can be worked out here, together.
+One reason for this community is that several practices, comparing notes, can learn what no single practice can. Studies across practices are planned, not running: no study data goes from one practice to another. (From Steady 1.4 a patient can let a clinician at another practice see their Steady for their care, if they say yes on their phone; that is care, not research.) This topic sets out what is already decided and what is still open, so that the design can be worked out here, together.
 
 ## Decided
 
