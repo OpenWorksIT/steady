@@ -23,6 +23,7 @@ import 'ui/auth/two_step_screen.dart';
 import 'ui/clinician/clinician_shell.dart';
 import 'ui/patient/consent_again_screen.dart';
 import 'ui/patient/daily_flow.dart';
+import 'ui/patient/move_screens.dart';
 import 'ui/practice/admin_shell.dart';
 import 'ui/practice/operator_agreement_screen.dart';
 import 'ui/practice/support_shell.dart';
@@ -85,7 +86,8 @@ class RootGate extends StatelessWidget {
     final state = AppScope.of(context);
     if (!state.privacyAcknowledged) return const PrivacyNoticeScreen();
     if (!state.api.hasServer) return const ServerScreen();
-    if (!state.signedIn) return const SignInScreen();
+    // a patient's app arriving here because their Steady moved here: a password first
+    if (!state.signedIn) return state.pendingMove != null ? const MoveClaimScreen() : const SignInScreen();
     // after a reset: a temporary password does nothing until it's replaced
     if (state.api.mustChangePassword) return const ChangePasswordScreen(forced: true);
     if (state.needsTwoStepSetup) return const TwoStepSetupScreen(forced: true);
@@ -94,6 +96,8 @@ class RootGate extends StatelessWidget {
     if (state.isAdmin) return const AdminShell();
     if (state.isSupport) return const SupportShell();
     if (state.isPatient) {
+      // their Steady moved to another practice: on to it
+      if (state.movedAway) return const MovedScreen();
       return state.needsConsentAgain || state.needsContactAnswer ? const ConsentAgainScreen() : const PatientGate();
     }
     return const SignInScreen(message: "This account can't use the app. Ask the practice to check its role.");

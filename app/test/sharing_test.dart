@@ -92,6 +92,37 @@ void main() {
     expect(on.worthShowing, isTrue);
   });
 
+  test('moving a patient\'s Steady: each side reads where it stands', () {
+    final mine = MySharing.fromJson({
+      'asks': [],
+      'links': [],
+      'registeredAt': 'Practice B',
+      'primary': {},
+      'move': {'id': 'm1', 'status': 'asked', 'to': 'Practice A', 'clinician': 'Dr X', 'message': 'Moving to Cape Town'},
+    });
+    expect(mine.move!.status, 'asked');
+    expect(mine.move!.clinician, 'Dr X');
+    expect(mine.worthShowing, isTrue, reason: 'a move to answer');
+    final home = HomeLinks.fromJson({
+      'registeredAt': {'practice': 'Practice B'},
+      'primary': {'here': true, 'name': 'Dr B', 'practice': 'Practice B'},
+      'links': [],
+      'move': {'id': 'm1', 'status': 'copied', 'to': 'Practice A', 'by': 'Dr X (Practice A)', 'copiedAt': 1765000000000, 'release': 'I confirm'},
+    });
+    expect(home.move!.status, 'copied');
+    expect(home.move!.release, 'I confirm');
+    final there = LinkedPatient.fromJson({'id': 'peer:r1', 'status': 'granted', 'move': {'status': 'agreed', 'error': null}});
+    expect(there.moveStatus, 'agreed');
+    expect(there.moveError, isNull);
+    final p = PatientSummary.fromJson({'id': 'r2', 'name': 'Pat', 'active': true, 'mood': [], 'anxiety': [], 'flags': [], 'wearable': {}, 'movedTo': 'Practice A'});
+    expect(p.movedTo, 'Practice A');
+    expect(p.movedFrom, '');
+    // exports and AI note-taking marks for a patient elsewhere go through this practice's server
+    expect(patientRoute('peer:r1', 'export'), '/api/steady/linked/r1/export');
+    expect(patientRoute('peer:r1', 'heidi-export'), '/api/steady/linked/r1/heidi-export');
+    expect(patientRoute('r2', 'export'), '/api/steady/patients/r2/export');
+  });
+
   test('a home row says who else sees the patient', () {
     final p = PatientSummary.fromJson({
       'id': 'r1',

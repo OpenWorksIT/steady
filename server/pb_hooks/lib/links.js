@@ -45,6 +45,7 @@ function forPeer(sum, p) {
   delete sum.lastNote;
   delete sum.contact;
   delete sum.app;
+  delete sum.movedFrom;
   return sum;
 }
 
@@ -140,7 +141,9 @@ function homeView(app, p) {
         // the clinician here asked this (primary) clinician to hand care back
         askedBack: h && h.by === "home" ? { message: h.message || "", at: h.at } : null
       };
-    })
+    }),
+    // a move to another practice, asked for or under way (lib/moves.js)
+    move: require(__hooks + "/lib/moves.js").homeMoveView(app, p)
   };
 }
 
@@ -257,6 +260,7 @@ function rowFor(app, l, p, summary) {
   row.others = linksOf(app, p.id, ["granted"]).filter(function (x) { return x.id !== l.id; })
     .map(function (x) { return { name: x.getString("remoteName"), practice: x.getString("remotePractice") }; });
   row.asksPrimary = h && h.by === "peer" ? { message: h.message || "", at: h.at } : null;
+  row.move = require(__hooks + "/lib/moves.js").forLink(app, l);
   // others waiting for this clinician's answer, while they're primary
   if (row.primary.you) {
     row.waitingForYou = linksOf(app, p.id, ["granted"]).filter(function (x) { return x.id !== l.id; }).map(function (x) {
@@ -370,6 +374,21 @@ function read(app, e, peer, b) {
     });
     return { assignments: assignments, checkins: checkins };
   }
+  if (what === "export") {
+    // a file for their own clinical record: what an export here holds, without this practice's
+    // own notes; it opens with the patient's ID number, as every export
+    if (!p.getString("idNumber")) throw new ApiError(409, s.displayName(p) + "'s ID number isn't on file at " + selfName(app) + " any more, so there's nothing to lock an export with.");
+    var rr = require(__hooks + "/lib/records.js");
+    var span = rr.range(q, 3660, Math.ceil((s.nowMs() - s.toMs(p, "created")) / s.core.DAY) + 1);
+    var rec = rr.patientRecord(app, p, span[0], span[1], { answers: true, radr: true, clinical: true, heidiKey: peerKey(peer, l) });
+    delete rec.notes;
+    rec.patient.name = p.getString("name");
+    s.audit(app, peerEvent(e), "peer.patient.export", "by " + who + " " + rec.from.slice(0, 10) + ".." + rec.to.slice(0, 10), p.id, true);
+    return { practice: selfName(app), generatedAt: rr.iso(s.nowMs()), lock: { kind: p.getString("idKind") || "sa", value: p.getString("idNumber") }, patients: [rec] };
+  }
+  if (what === "heidi-export") {
+    return { last: require(__hooks + "/lib/heidi.js").get(p, peerKey(peer, l)), radr: require(__hooks + "/lib/radr.js").VERSION };
+  }
   if (what === "instruments") {
     // only for the primary clinician: what this server can send
     if (!isPrimaryLink(app, p, l)) throw new ForbiddenError("Only their primary clinician sends things.");
@@ -380,6 +399,9 @@ function read(app, e, peer, b) {
   }
   throw new BadRequestError("Nothing to read called " + str(what, 40) + ".");
 }
+
+/** A clinician elsewhere's own "since the last export" series (lib/heidi.js). */
+function peerKey(peer, l) { return "peer:" + peer.id + ":" + l.getString("remoteClinician"); }
 
 function isPrimaryLink(app, p, l) {
   var pr = primaryOf(app, p);
@@ -425,6 +447,14 @@ function act(app, e, peer, b) {
     return { status: "left" };
   }
   var p = grantedPatient(app, l);
+  if (action === "move-request") return require(__hooks + "/lib/moves.js").request(app, e, peer, l, p, b.message);
+  if (action === "heidi-mark") {
+    var H = require(__hooks + "/lib/heidi.js");
+    var mark = H.next(H.get(p, peerKey(peer, l)), H.check(b), b.from, b.to, l.getString("remoteName"));
+    H.set(app, p, peerKey(peer, l), mark);
+    s.audit(app, peerEvent(e), "peer.patient.export.heidi", "by " + who + " " + mark.from + ".." + mark.to + " part:" + mark.part, p.id, true);
+    return mark;
+  }
   if (action === "primary-request") {
     if (isPrimaryLink(app, p, l)) throw new BadRequestError("You're already their primary clinician.");
     l.set("handover", { by: "peer", message: str(b.message, 500), at: s.nowMs() });
@@ -574,7 +604,9 @@ function patientView(app, p) {
     registeredAt: selfName(app),
     primary: { name: pr.name, practice: pr.practice },
     // whether this server is in Steady's network: until it is, the app doesn't offer the page
-    network: !!N.config(app)
+    network: !!N.config(app),
+    // a move to another practice to answer, under way, or done (lib/moves.js)
+    move: require(__hooks + "/lib/moves.js").patientMove(app, p)
   };
 }
 
@@ -669,7 +701,7 @@ function ask(app, e, peerId, kind, number) {
 }
 
 /** Brings the records of one clinician's requests at one practice up to date; returns the rows. */
-function syncPeer(app, clinician, peerId, recs) {
+function syncPeer(app, clinician, peerId, recs, bring) {
   var peer = N.peer(app, peerId);
   if (!peer) return recs.map(function (r) { return { rec: r, row: null, unreachable: "That practice has left Steady's network." }; });
   var res;
@@ -687,12 +719,38 @@ function syncPeer(app, clinician, peerId, recs) {
     var row = byReq[r.getString("requestId")] || { status: "gone" };
     var st = row.status === "gone" ? "withdrawn" : row.status;
     var changed = false;
-    if (["asked", "granted", "declined", "withdrawn", "left"].indexOf(st) >= 0 && st !== r.getString("status")) { r.set("status", st); changed = true; }
+    var mv = s.readJson(r, "move") || {};
+    // (a move this server is bringing here keeps its own state until it's done)
+    var bringing = mv.localId && st !== "moved";
+    if (["asked", "granted", "declined", "withdrawn", "left", "moved"].indexOf(st) >= 0 && st !== r.getString("status") && !bringing) { r.set("status", st); changed = true; }
     if (row.patient) {
       if (r.getString("name") !== String(row.patient.name || "")) { r.set("name", str(row.patient.name, 120)); changed = true; }
       if (r.getString("homeRef") !== String(row.patient.ref || "")) { r.set("homeRef", str(row.patient.ref, 40)); changed = true; }
     }
+    if (row.move && !mv.localId && row.move.status !== mv.status) {
+      r.set("move", { status: row.move.status, practiceBy: row.move.practiceBy || null, at: row.move.at || s.nowMs(), told: mv.told || "" });
+      changed = true;
+    }
     if (changed) app.save(r);
+    var M = require(__hooks + "/lib/moves.js");
+    var m2 = s.readJson(r, "move") || {};
+    if (bring && r.getString("status") === "granted" && (m2.status === "ready" || m2.localId)) {
+      try {
+        M.bring(app, clinician, r);
+        r = app.findRecordById("remotepatients", r.id);
+      } catch (err) {
+        // tried again at the next sync; the clinician is told once what's in the way
+        var why = String(err.message || err);
+        var m3 = s.readJson(r, "move") || {};
+        if (m3.error !== why) {
+          m3.error = why;
+          r.set("move", m3);
+          app.save(r);
+          s.notify(app, { recipient: clinician.id, kind: "system", severity: "warn", title: "A patient's Steady couldn't move here yet",
+            body: (r.getString("name") || "A patient") + " (" + peer.name + "): " + why });
+        }
+      }
+    }
     return { rec: r, row: row, practice: res.practice || peer.name };
   });
 }
@@ -715,6 +773,8 @@ function remoteRow(x) {
     out.summary.id = "peer:" + r.id;
   }
   ["home", "primary", "others", "asksPrimary", "waitingForYou"].forEach(function (k) { if (row[k] !== undefined) out[k] = row[k]; });
+  var mv = s.readJson(r, "move");
+  if (mv && mv.status) out.move = { status: mv.status, practiceBy: mv.practiceBy || null, error: mv.error || null };
   return out;
 }
 
@@ -754,7 +814,7 @@ function readRemote(app, e, id, what, query) {
 function actRemote(app, e, id, action, body) {
   var r = remoteOf(app, e, id);
   var payload = { clinician: e.auth.id, requestId: r.getString("requestId"), action: action };
-  Object.keys(body || {}).forEach(function (k) { if (["instrument", "note", "repeat", "assignment", "at", "view", "message", "to", "yes"].indexOf(k) >= 0) payload[k] = body[k]; });
+  Object.keys(body || {}).forEach(function (k) { if (["instrument", "note", "repeat", "assignment", "at", "view", "message", "to", "yes", "kind", "from"].indexOf(k) >= 0) payload[k] = body[k]; });
   var out = N.call(app, r.getString("peer"), "/api/steady/peer/act", payload);
   if (action === "leave") { r.set("status", "left"); app.save(r); }
   if (!(action === "reminder" && body && body.view === true)) s.audit(app, e, "linked." + action, remoteLabel(app, r), "");
@@ -777,7 +837,7 @@ function syncAll(app) {
     var cl = null;
     try { cl = app.findRecordById("users", k.split("|")[0]); } catch (_) { cl = null; }
     if (!cl || !cl.getBool("active")) return;
-    syncPeer(app, cl, k.split("|")[1], groups[k]).forEach(function (x) {
+    syncPeer(app, cl, k.split("|")[1], groups[k], true).forEach(function (x) {
       if (!x.row) return;
       var r = x.rec;
       var seen = s.readJson(r, "seen") || {};
@@ -789,6 +849,13 @@ function syncAll(app) {
         if (st === "granted") notes.push([name + " said yes", "You can see their Steady from " + at + ", read only."]);
         if (st === "declined") notes.push(["They said no", "The patient at " + at + " said no to sharing their Steady."]);
         if (st === "withdrawn") notes.push([name + " stopped sharing", "You no longer see their Steady from " + at + "."]);
+        // someone else's move: the patient is at another practice now (their own move is told when it arrives)
+        if (st === "moved" && !(s.readJson(r, "move") || {}).localId) notes.push([name + "'s Steady moved", "It's no longer at " + at + ". To see it again, ask the practice it moved to."]);
+      }
+      var mv = s.readJson(r, "move") || {};
+      if (mv.status && mv.status !== (seen.move || "")) {
+        if (mv.status === "agreed") notes.push([at + " agreed to move " + name + "'s Steady to you", name + " is asked on their phone now."]);
+        if (mv.status === "declined") notes.push(["Moving " + name + "'s Steady: not now", "The practice or " + name + " said no. Their Steady stays at " + at + "."]);
       }
       var row = x.row;
       var you = !!(row.primary && row.primary.you);
@@ -806,7 +873,7 @@ function syncAll(app) {
         s.notify(app, { recipient: cl.id, kind: "system", title: n[0], body: n[1], severity: "info" });
         told++;
       });
-      r.set("seen", { status: st, primaryYou: you, waiting: waiting, last: last || seen.last || 0, pending: pending });
+      r.set("seen", { status: st, primaryYou: you, waiting: waiting, last: last || seen.last || 0, pending: pending, move: mv.status || "" });
       app.save(r);
     });
   });
@@ -814,6 +881,8 @@ function syncAll(app) {
 }
 
 module.exports = {
+  // shared with lib/moves.js
+  whoAt: whoAt, peerEvent: peerEvent, selfName: selfName, linkFor: linkFor,
   // home
   primaryOf: primaryOf, requireLocalPrimary: requireLocalPrimary, homeView: homeView, decorate: decorate,
   answerHere: answerHere, askBack: askBack, takeBack: takeBack,

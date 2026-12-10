@@ -27,6 +27,7 @@ Uint8List buildWorkbook(ExportBundle bundle) {
   final about = sheet('About', ['Item', 'Value']);
   for (final row in [
     ['Practice', bundle.practice],
+    if (bundle.heldAt.isNotEmpty) ['Steady kept at', bundle.heldAt],
     ['Prepared by', bundle.clinician],
     ['Prepared on', timeText(bundle.generatedAt)],
     ['Patients', '${bundle.patients.length}'],

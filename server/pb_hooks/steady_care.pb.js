@@ -38,8 +38,10 @@ routerAdd("POST", "/api/steady/patients/{id}/notes", (e) => {
 routerAdd("GET", "/api/steady/patients/{id}/id-number", (e) => {
   const s = require(`${__hooks}/lib/server.js`);
   s.requireRole(e, "clinician");
-  const p = s.ownPatient($app, e.auth.id, e.request.pathValue("id"));
-  return e.json(200, { idNumber: require(`${__hooks}/lib/ids.js`).brief(p), at: s.toMs(p, "idNumberAt") });
+  // (a colleague the patient is shared with sees whether it's there, to export; only the own
+  // clinician adds or changes it)
+  const seen = s.viewablePatient($app, e.auth.id, e.request.pathValue("id"));
+  return e.json(200, { idNumber: require(`${__hooks}/lib/ids.js`).brief(seen.patient), at: s.toMs(seen.patient, "idNumberAt"), own: seen.own });
 }, $apis.requireAuth());
 
 // body: { kind: "sa" | "passport", number }. Only the patient's own clinician. The number never

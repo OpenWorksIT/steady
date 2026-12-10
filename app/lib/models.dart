@@ -551,9 +551,14 @@ class PatientSummary {
   /// primary clinician when that's one of them (null: primary care is at this practice).
   final List<({String name, String practice})> linked;
   final ({String name, String practice})? primaryElsewhere;
+
+  /// Their Steady moved to this practice (to export and sign off here), or came from it.
+  final String movedTo, movedFrom;
   PatientSummary({
     this.linked = const [],
     this.primaryElsewhere,
+    this.movedTo = '',
+    this.movedFrom = '',
     this.contact = '',
     this.contactAt,
     this.deletionRequestedAt,
@@ -610,6 +615,8 @@ class PatientSummary {
       primaryElsewhere: j['primaryElsewhere'] is Map
           ? (name: '${asMap(j['primaryElsewhere'])['name'] ?? ''}', practice: '${asMap(j['primaryElsewhere'])['practice'] ?? ''}')
           : null,
+      movedTo: '${j['movedTo'] ?? ''}',
+      movedFrom: '${j['movedFrom'] ?? ''}',
     );
   }
 

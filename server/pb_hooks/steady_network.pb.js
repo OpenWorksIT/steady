@@ -12,24 +12,38 @@
 //   POST /api/steady/peer/link-request      a clinician there asks to see the patient with an ID number
 //   POST /api/steady/peer/sync              their requests as they stand, and the patients' summaries
 //   POST /api/steady/peer/patient           one patient's summary, RADR, watch data (read only)
-//   POST /api/steady/peer/act               what their clinician does: as primary clinician, or leave
+//   POST /api/steady/peer/act               what their clinician does: as primary clinician, or leave,
+//                                           ask to move the patient there, mark an AI note-taking export
+//   POST /api/steady/peer/move-export       a move both the practice and the patient agreed to: the
+//                                           patient's Steady, for their server to copy (lib/moves.js)
+//   POST /api/steady/peer/move-done         it's copied: the patient's app is sent there with a code
 //
 // For a clinician here, about patients at other practices:
 //   GET  /api/steady/network                the practices in the network (names only), to choose from
 //   GET  /api/steady/linked                 the patients they asked to see, as they stand
 //   POST /api/steady/linked                 { practice, kind, number }: ask to see a patient there
 //   GET  /api/steady/linked/{id}/{what}     summary | activity | radr | radr-explain | biometrics | instruments
-//   POST /api/steady/linked/{id}/act        { action, ... } (lib/links.js act)
+//                                           | heidi-export | export (?lock=1, after confirming it's them)
+//   POST /api/steady/linked/{id}/act        { action, ... } (lib/links.js act; move-request: lib/moves.js)
 //
 // For the patient's own clinician here:
 //   GET  /api/steady/patients/{id}/links    where they're registered, who's primary, who else sees them
 //   POST /api/steady/patients/{id}/primary  { action: answer, link, yes } | { action: ask-back, message }
 //                                           | { action: take-back } (a master clinician, only when the
 //                                           other practice has left the network)
+//   POST /api/steady/patients/{id}/move     { action: answer, yes } | { action: release, name, agree }
+//                                           (their own clinician or a master clinician)
+//   GET  /api/steady/moves/released         the signed statements of patients moved away (master
+//                                           clinicians and the practice admin)
 //
 // For the patient:
 //   GET  /api/steady/me/sharing             who asks to see their Steady, and who does
 //   POST /api/steady/me/sharing             { link, answer: yes | no | stop }
+//   GET  /api/steady/me/move                a move to answer, under way, or where their Steady went
+//   POST /api/steady/me/move                { move, answer: yes | no }
+//
+// For the patient's app arriving here from another practice (no account yet on this phone):
+//   POST /api/steady/move/claim             { code, password }: signs in, with a password they choose
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /* ---------- the fleet view ---------- */
@@ -74,6 +88,16 @@ routerAdd("POST", "/api/steady/peer/act", (e) => {
   return e.json(200, require(`${__hooks}/lib/links.js`).act($app, e, v.peer, v.payload));
 });
 
+routerAdd("POST", "/api/steady/peer/move-export", (e) => {
+  const v = require(`${__hooks}/lib/network.js`).verify($app, e, "/api/steady/peer/move-export");
+  return e.json(200, require(`${__hooks}/lib/moves.js`).exportFor($app, e, v.peer, v.payload));
+});
+
+routerAdd("POST", "/api/steady/peer/move-done", (e) => {
+  const v = require(`${__hooks}/lib/network.js`).verify($app, e, "/api/steady/peer/move-done");
+  return e.json(200, require(`${__hooks}/lib/moves.js`).done($app, e, v.peer, v.payload));
+});
+
 /* ---------- a clinician here, about patients elsewhere ---------- */
 
 routerAdd("GET", "/api/steady/network", (e) => {
@@ -101,8 +125,19 @@ routerAdd("GET", "/api/steady/linked/{id}/{what}", (e) => {
   s.requireRole(e, "clinician");
   const what = e.request.pathValue("what");
   require(`${__hooks}/lib/links.js`).remoteOf($app, e, e.request.pathValue("id"));
-  if (["summary", "activity", "radr", "radr-explain", "biometrics", "instruments"].indexOf(what) < 0) throw new NotFoundError("Not found.");
+  if (["summary", "activity", "radr", "radr-explain", "biometrics", "instruments", "heidi-export", "export"].indexOf(what) < 0) throw new NotFoundError("Not found.");
+  if (what === "export") {
+    // as for a patient of this practice: an app that locks the file, after confirming it's them
+    s.requireExportLock(e);
+    require(`${__hooks}/lib/devices.js`).requireConfirmed(e, "an export");
+  }
   const out = require(`${__hooks}/lib/links.js`).readRemote($app, e, e.request.pathValue("id"), what, e.requestInfo().query || {});
+  if (what === "export") {
+    // it's this clinician's export, for this practice's record, of a Steady kept at another practice
+    out.heldAt = out.practice;
+    out.practice = require(`${__hooks}/lib/brand.js`).current().name;
+    out.clinician = e.auth.getString("name");
+  }
   return e.json(200, out);
 }, $apis.requireAuth());
 
@@ -114,8 +149,14 @@ routerAdd("POST", "/api/steady/linked/{id}/act", (e) => {
   L.remoteOf($app, e, e.request.pathValue("id"));
   const b = s.body(e);
   const action = String(b.action || "");
-  if (["assign", "cancel", "reminder", "remind-watch", "primary-request", "primary-answer", "leave"].indexOf(action) < 0) {
+  if (["assign", "cancel", "reminder", "remind-watch", "primary-request", "primary-answer", "leave", "move-request", "heidi-mark"].indexOf(action) < 0) {
     throw s.badRequest("Steady doesn't know how to do that.");
+  }
+  if (action === "move-request") {
+    const r = L.remoteOf($app, e, e.request.pathValue("id"));
+    const out = require(`${__hooks}/lib/moves.js`).ask($app, e, r, b.message);
+    s.audit($app, e, "linked.move-request", "at " + r.getString("peer") + ": " + (r.getString("name") || "ID ending " + r.getString("ending")), "");
+    return e.json(200, out);
   }
   return e.json(200, L.actRemote($app, e, e.request.pathValue("id"), action, b));
 }, $apis.requireAuth());
@@ -147,6 +188,28 @@ routerAdd("POST", "/api/steady/patients/{id}/primary", (e) => {
   throw s.badRequest("Answer a request, or ask for primary care back.");
 }, $apis.requireAuth());
 
+// Moving a patient's Steady to another practice: the practice's answer, and after it moved, the
+// signed statement that the practice kept what it must (then it's removed here).
+routerAdd("POST", "/api/steady/patients/{id}/move", (e) => {
+  const s = require(`${__hooks}/lib/server.js`);
+  const M = require(`${__hooks}/lib/moves.js`);
+  s.requireRole(e, "clinician");
+  const p = s.findUser($app, e.request.pathValue("id"));
+  // their own clinician or a master clinician; anyone else learns nothing
+  if (!p || p.getString("role") !== "patient" || (p.getString("clinician") !== e.auth.id && !s.isMaster(e.auth))) throw new NotFoundError("Patient not found.");
+  const b = s.body(e);
+  const action = String(b.action || "");
+  if (action === "answer") return e.json(200, { move: M.answer($app, e, p, b.yes === true) });
+  if (action === "release") return e.json(200, M.release($app, e, p, b.name, b.agree === true));
+  throw s.badRequest("Answer the request, or sign to release their Steady.");
+}, $apis.requireAuth());
+
+routerAdd("GET", "/api/steady/moves/released", (e) => {
+  const s = require(`${__hooks}/lib/server.js`);
+  s.requireManager(e);
+  return e.json(200, { moves: require(`${__hooks}/lib/moves.js`).released($app) });
+}, $apis.requireAuth());
+
 /* ---------- the patient ---------- */
 
 routerAdd("GET", "/api/steady/me/sharing", (e) => {
@@ -161,6 +224,32 @@ routerAdd("POST", "/api/steady/me/sharing", (e) => {
   const b = s.body(e);
   return e.json(200, require(`${__hooks}/lib/links.js`).patientAnswer($app, e, e.auth, String(b.link || ""), String(b.answer || "")));
 }, $apis.requireAuth());
+
+// (open to a patient whose Steady moved: it's how their app learns where it went)
+routerAdd("GET", "/api/steady/me/move", (e) => {
+  const s = require(`${__hooks}/lib/server.js`);
+  s.requireRole(e, "patient", { moved: true });
+  e.response.header().set("Cache-Control", "no-store");
+  return e.json(200, { move: require(`${__hooks}/lib/moves.js`).patientMove($app, e.auth) });
+}, $apis.requireAuth());
+
+routerAdd("POST", "/api/steady/me/move", (e) => {
+  const s = require(`${__hooks}/lib/server.js`);
+  s.requireRole(e, "patient");
+  const b = s.body(e);
+  const a = String(b.answer || "");
+  if (a !== "yes" && a !== "no") throw s.badRequest("Answer yes or no.");
+  return e.json(200, { move: require(`${__hooks}/lib/moves.js`).patientAnswer($app, e, e.auth, String(b.move || ""), a === "yes") });
+}, $apis.requireAuth());
+
+/* ---------- a patient's app arriving from another practice ---------- */
+
+routerAdd("POST", "/api/steady/move/claim", (e) => {
+  const s = require(`${__hooks}/lib/server.js`);
+  const b = s.body(e);
+  const u = require(`${__hooks}/lib/moves.js`).claim($app, e, b.code, b.password);
+  return $apis.recordAuthResponse(e, u, "password");
+});
 
 /* ---------- every few minutes ---------- */
 

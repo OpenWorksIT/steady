@@ -256,6 +256,18 @@ class _PatientRow extends StatelessWidget {
                       const SizedBox(width: 3),
                       Text('Shared by ${p.owner}', style: context.tt.bodySmall?.copyWith(color: context.sc.ink3)),
                     ]),
+                  // their Steady moved: export and sign on their page; or it came from another practice
+                  if (p.movedTo.isNotEmpty || p.movedFrom.isNotEmpty)
+                    Row(children: [
+                      Icon(Icons.swap_horiz, size: 13, color: p.movedTo.isNotEmpty ? context.sc.warn : context.sc.ink3),
+                      const SizedBox(width: 3),
+                      Expanded(
+                        child: Text(p.movedTo.isNotEmpty ? 'Moved to ${p.movedTo}: export, then sign on their page' : 'Came from ${p.movedFrom}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.tt.bodySmall?.copyWith(color: p.movedTo.isNotEmpty ? context.sc.warn : context.sc.ink3)),
+                      ),
+                    ]),
                   // clinicians at other practices the patient lets see their Steady
                   if (p.linked.isNotEmpty || p.primaryElsewhere != null)
                     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

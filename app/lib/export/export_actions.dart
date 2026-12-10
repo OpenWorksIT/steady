@@ -117,13 +117,31 @@ Future<PatientIdNumber?> editIdNumber(BuildContext context, String patientId, {S
 /// still not there.
 Future<bool> ensureIdNumber(BuildContext context, String patientId) async {
   final api = AppScope.api(context);
+  // a patient at another practice was found by their ID number: that practice checks it's there
+  if (isLinkedPatient(patientId)) return true;
+  bool own;
   try {
-    if (await api.idNumber(patientId) != null) return true;
+    final got = await api.idNumberOnFile(patientId);
+    if (got.number != null) return true;
+    own = got.own;
   } catch (e) {
     if (context.mounted) showSnack(context, errorText(e));
     return false;
   }
   if (!context.mounted) return false;
+  if (!own) {
+    // only their own clinician adds it
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('No ID number yet'),
+        content: const Text('Every export opens with the patient\'s ID number. Their own clinician adds it, in Patient settings; '
+            'you can export once it\'s there.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+      ),
+    );
+    return false;
+  }
   final added = await editIdNumber(context, patientId,
       why: 'Every export for a patient opens only with their ID number, so it\'s needed before the first one.');
   return added != null;

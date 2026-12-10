@@ -16,8 +16,8 @@ Future<bool> _confirmYes(BuildContext context, String who, String registeredAt) 
       builder: (c) => AlertDialog(
         title: Text('Let $who see your Steady?'),
         content: Text('They\'ll see your check-ins, what you answer and, if you share it, your watch data, as your clinician '
-            'does. They can\'t change anything. $registeredAt keeps your Steady, every look is recorded, and you can stop it '
-            'at any time in Settings, under Who can see your Steady.'),
+            'does, and can save a copy in your record at their practice. They can\'t change anything. $registeredAt keeps your '
+            'Steady, every look is recorded, and you can stop it at any time in Settings, under Who can see your Steady.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Yes, they may')),
@@ -65,11 +65,72 @@ class _SharingAsksCardState extends State<SharingAsksCard> {
     }
   }
 
+  Future<void> _answerMove(PatientMove m, bool yes) async {
+    final api = AppScope.api(context);
+    if (yes) {
+      final from = _s?.registeredAt ?? 'Your practice';
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text('Move your Steady to ${m.to}?'),
+          content: Text('Your check-ins, answers and watch data move to ${m.to}'
+              '${m.clinician.isNotEmpty ? ', and ${m.clinician} becomes your clinician there' : ''}. '
+              '$from keeps what it needs in your record there, then removes your Steady from its server. '
+              'Next time you open Steady, you choose a password for it at ${m.to}.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Yes, move it')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    try {
+      await api.answerMyMove(m.id, yes);
+      await _load();
+      if (mounted) showSnack(context, yes ? 'Your Steady moves to ${m.to} in a few minutes.' : 'Done. Your Steady stays here.');
+    } catch (e) {
+      if (mounted) showSnack(context, errorText(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final asks = _s?.asks ?? const [];
-    if (asks.isEmpty) return const SizedBox.shrink();
+    final move = _s?.move;
+    final moveCard = move == null || (move.status != 'asked' && move.status != 'moving')
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Card(
+              color: context.sc.accentSoft,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(move.status == 'asked' ? 'Move your Steady to ${move.to}?' : 'Your Steady is moving to ${move.to}',
+                      style: context.tt.titleMedium),
+                  const SizedBox(height: 4),
+                  Text(
+                    move.status == 'asked'
+                        ? '${move.clinician.isNotEmpty ? '${move.clinician} at ${move.to}' : move.to} asks, and your practice agreed. '
+                            'Only if you say yes.${move.message.isNotEmpty ? ' “${move.message}”' : ''}'
+                        : 'It takes a few minutes. Next time you open Steady, you carry on there.',
+                    style: context.tt.bodyMedium?.copyWith(color: context.sc.ink2),
+                  ),
+                  if (move.status == 'asked') ...[
+                    const SizedBox(height: 10),
+                    Wrap(spacing: 8, children: [
+                      FilledButton(onPressed: () => _answerMove(move, true), child: const Text('Yes')),
+                      OutlinedButton(onPressed: () => _answerMove(move, false), child: const Text('No')),
+                    ]),
+                  ],
+                ]),
+              ),
+            ),
+          );
+    if (asks.isEmpty && moveCard == null) return const SizedBox.shrink();
     return Column(children: [
+      ?moveCard,
       for (final a in asks)
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
@@ -80,7 +141,8 @@ class _SharingAsksCardState extends State<SharingAsksCard> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${a.who.name} at ${a.who.practice} asks to see your Steady', style: context.tt.titleMedium),
                 const SizedBox(height: 4),
-                Text('Only if you say yes. They\'d see what your clinician sees, read only, and you can stop it at any time.',
+                Text('Only if you say yes. They\'d see what your clinician sees, read only, and could save a copy in your record '
+                    'at their practice. You can stop it at any time.',
                     style: context.tt.bodyMedium?.copyWith(color: context.sc.ink2)),
                 const SizedBox(height: 10),
                 Wrap(spacing: 8, children: [
