@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../../app_state.dart';
 import '../../export/export_actions.dart';
 import '../../models.dart';
+import '../../schedule.dart';
 import '../../services/api.dart';
 import '../../services/sharing.dart';
 import '../patient/history_screen.dart';
@@ -16,6 +17,7 @@ import '../wearable/wearable_views.dart';
 import '../widgets.dart';
 import 'clinician_shell.dart';
 import 'radr_tab.dart';
+import 'schedule_editor.dart';
 
 /* ---------------- asking another practice ---------------- */
 
@@ -244,6 +246,7 @@ class _LinkedPatientScreenState extends State<LinkedPatientScreen> with SingleTi
     if (!mounted) return;
     var chosen = '';
     var repeat = 'once';
+    Schedule? schedule;
     final note = TextEditingController();
     final go = await showDialog<bool>(
       context: context,
@@ -264,17 +267,14 @@ class _LinkedPatientScreenState extends State<LinkedPatientScreen> with SingleTi
                   onChanged: (v) => set(() => chosen = v ?? ''),
                 ),
                 const SizedBox(height: 12),
-                Wrap(spacing: 8, runSpacing: 4, children: [
-                  for (final r in const [
-                    ('once', 'Once'),
-                    ('daily', 'Daily'),
-                    ('weekly', 'Weekly'),
-                    ('fortnightly', 'Fortnightly'),
-                    ('monthly', 'Monthly'),
-                    ('quarterly', 'Quarterly'),
-                  ])
-                    ChoiceChip(label: Text(r.$2), selected: repeat == r.$1, onSelected: (_) => set(() => repeat = r.$1)),
-                ]),
+                ScheduleEditor(
+                  repeat: repeat,
+                  schedule: schedule,
+                  onChanged: (r, sch) => set(() {
+                    repeat = r;
+                    schedule = sch;
+                  }),
+                ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: note,
@@ -295,7 +295,8 @@ class _LinkedPatientScreenState extends State<LinkedPatientScreen> with SingleTi
     final text = note.text.trim();
     note.dispose();
     if (go != true || !mounted) return;
-    await _act('assign', {'instrument': chosen, 'repeat': repeat, 'note': text}, done: 'Sent to $_name');
+    await _act('assign', {'instrument': chosen, 'repeat': repeat, 'note': text, if (schedule != null) 'schedule': schedule!.toJson()},
+        done: 'Sent to $_name');
   }
 
   Future<void> _reminder() async {

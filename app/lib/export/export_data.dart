@@ -188,6 +188,41 @@ class ExportRadr {
   }
 }
 
+/// A medication reminder in an export: what the clinician wrote, when, and each reminder (1.5).
+class ExportMedication {
+  final String name, dose, instructions, schedule, status, by;
+  final bool confirm;
+  final DateTime? started, stopped;
+
+  /// status: reminded (no answer asked), due (no answer), taken, not-taken
+  final List<({DateTime at, String status, DateTime? answeredAt})> log;
+  const ExportMedication(this.name, this.dose, this.instructions, this.schedule, this.status, this.by, this.confirm, this.started, this.stopped, this.log);
+  factory ExportMedication.fromJson(Map<String, dynamic> j) => ExportMedication(
+        '${j['name'] ?? ''}',
+        '${j['dose'] ?? ''}',
+        '${j['instructions'] ?? ''}',
+        '${j['schedule'] ?? ''}',
+        '${j['status'] ?? ''}',
+        '${j['by'] ?? ''}',
+        j['confirm'] == true,
+        _date(j['started']),
+        _date(j['stopped']),
+        [
+          for (final l in asList(j['log']).map(asMap))
+            (at: _date(l['at']) ?? DateTime(1970), status: '${l['status'] ?? ''}', answeredAt: _date(l['answeredAt'])),
+        ],
+      );
+
+  int get taken => log.where((l) => l.status == 'taken').length;
+  int get notTaken => log.where((l) => l.status == 'not-taken').length;
+  int get noAnswer => log.where((l) => l.status == 'due').length;
+
+  /// "Taken 12 of 14 times" (asked to confirm), or "14 reminders".
+  String get summary => confirm
+      ? 'Taken $taken of ${log.length} times${notTaken > 0 ? ', $notTaken not taken' : ''}${noAnswer > 0 ? ', $noAnswer no answer' : ''}'
+      : '${log.length} reminders';
+}
+
 class ExportPatient {
   final String id, name, selfName;
   final DateTime? joinedAt, from, to;
@@ -207,6 +242,9 @@ class ExportPatient {
   final List<({DateTime? at, String name, double? total, double? max, String band})> before;
   final HeidiMark? lastHeidi;
   final String careStatus;
+
+  /// Medication reminders in the period: each reminder, and the answer if one was asked for (1.5).
+  final List<ExportMedication> medications;
   ExportPatient({
     required this.id,
     required this.name,
@@ -228,6 +266,7 @@ class ExportPatient {
     this.before = const [],
     this.lastHeidi,
     this.careStatus = '',
+    this.medications = const [],
   });
 
   factory ExportPatient.fromJson(Map<String, dynamic> j) {
@@ -288,6 +327,7 @@ class ExportPatient {
         return (at: _date(b['at']), name: '${b['name'] ?? ''}', total: _num(b['total']), max: _num(b['max']), band: '${b['band'] ?? ''}');
       }).toList(),
       lastHeidi: HeidiMark.fromJson(j['lastHeidiExport']),
+      medications: asList(j['medications']).map((raw) => ExportMedication.fromJson(asMap(raw))).toList(),
       careStatus: '${j['careStatus'] ?? ''}',
     );
   }

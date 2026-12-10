@@ -46,6 +46,7 @@ Uint8List buildWorkbook(ExportBundle bundle) {
   final exercises = sheet('Exercises', ['Patient', 'When', 'Exercise', 'Minutes', 'Started by the patient']);
   final flags = sheet('Flags', ['Patient', 'When', 'Flag', 'Severity', 'Reviewed in Steady', 'Reviewed by', 'Reviewed on', 'Review note']);
   final notes = sheet('Clinician notes', ['Patient', 'When', 'By', 'Note']);
+  final meds = sheet('Medication', ['Patient', 'Medicine', 'Dose', 'Instructions', 'When', 'Reminder at', 'Answer', 'Answered at', 'Set by']);
   final keys = <String>{for (final p in bundle.patients) for (final d in p.wearableDays) ...d.values.keys};
   final order = [...kWearableLabels.keys.where(keys.contains), ...keys.where((k) => !kWearableLabels.containsKey(k)).toList()..sort()];
   final watch = sheet('Watch', ['Patient', 'Day', for (final k in order) kWearableLabels[k] == null ? k : '${kWearableLabels[k]!.$1}${kWearableLabels[k]!.$2.isEmpty ? '' : ' (${kWearableLabels[k]!.$2})'}']);
@@ -108,6 +109,21 @@ Uint8List buildWorkbook(ExportBundle bundle) {
     }
     for (final nt in p.notes) {
       notes.appendRow([who, dt(nt.at), t(nt.by), _text(nt.text)]);
+    }
+    for (final m in p.medications) {
+      for (final l in m.log) {
+        meds.appendRow([
+          who,
+          _text(m.name),
+          t(m.dose),
+          t(m.instructions),
+          _text(m.schedule),
+          dt(l.at),
+          _text(switch (l.status) { 'taken' => 'taken', 'not-taken' => 'not taken', 'due' => 'no answer', _ => 'reminded only' }),
+          l.answeredAt == null ? null : dt(l.answeredAt!),
+          t(m.by),
+        ]);
+      }
     }
     for (final d in p.radr?.rated ?? const <ExportRadrDay>[]) {
       radr.appendRow([

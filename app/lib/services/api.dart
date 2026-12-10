@@ -10,6 +10,7 @@ import 'package:pocketbase/pocketbase.dart';
 
 import '../feedback/trail.dart';
 import '../models.dart';
+import '../schedule.dart';
 import 'outbox.dart';
 import 'session_store.dart';
 
@@ -889,15 +890,22 @@ class Api {
     return Biometrics.fromJson(res);
   }
 
-  Future<void> assign({required String patientId, required String instrumentId, String note = '', String repeat = 'once'}) async {
+  /// [schedule]: a time of day or a custom frequency (1.5); null reaches them as soon as it's sent.
+  Future<void> assign({required String patientId, required String instrumentId, String note = '', String repeat = 'once', Schedule? schedule}) async {
     await pb.collection('assignments').create(body: {
       'patient': patientId,
       'clinician': myId,
       'instrument': instrumentId,
       'note': note,
-      'repeat': repeat,
+      'repeat': schedule?.repeatName ?? repeat,
+      if (schedule != null) 'schedule': schedule.toJson(),
     });
   }
+
+  /// When a waiting questionnaire or exercise reaches the patient (null: now, repeating [repeat]
+  /// as before).
+  Future<void> setAssignmentSchedule(String id, Schedule? schedule, {String? repeat}) =>
+      pb.send('/api/steady/assignments/$id/schedule', method: 'POST', body: {'schedule': schedule?.toJson(), 'repeat': ?repeat});
 
   Future<void> cancelAssignment(String id) => pb.send('/api/steady/assignments/$id/cancel', method: 'POST');
 

@@ -89,6 +89,13 @@ const _actions = {
   'linked.move.copied': 'A patient\'s Steady was copied here from another practice',
   'linked.move.done': 'A patient\'s Steady moved here',
   'patient.move.signed-in': 'A patient opened their moved Steady here',
+  // times of day and medication reminders (1.5)
+  'assignment.schedule': 'Changed when something reaches a patient',
+  'medication.create': 'Set a medication reminder',
+  'medication.update': 'Changed a medication reminder',
+  'medication.stop': 'Stopped a medication reminder',
+  'medication.taken': 'A patient said they took their medicine',
+  'medication.not-taken': 'A patient said they didn\'t take their medicine',
 };
 
 String _describe(String action) {

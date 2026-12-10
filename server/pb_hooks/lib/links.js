@@ -500,6 +500,8 @@ function act(app, e, peer, b) {
     a.set("instrument", inst.id);
     a.set("status", "pending");
     a.set("repeat", repeat);
+    // a time of day or a custom frequency (1.5), as for a clinician here
+    require(__hooks + "/lib/meds.js").applySchedule(app, a, p, b.schedule && typeof b.schedule === "object" ? b.schedule : null);
     a.set("note", str(b.note, 280));
     a.set("byName", str(whoAt(l.getString("remoteName"), peer.name), 200));
     // the patient is told as for any activity (steady.pb.js, after an assignment is created)
@@ -814,7 +816,7 @@ function readRemote(app, e, id, what, query) {
 function actRemote(app, e, id, action, body) {
   var r = remoteOf(app, e, id);
   var payload = { clinician: e.auth.id, requestId: r.getString("requestId"), action: action };
-  Object.keys(body || {}).forEach(function (k) { if (["instrument", "note", "repeat", "assignment", "at", "view", "message", "to", "yes", "kind", "from"].indexOf(k) >= 0) payload[k] = body[k]; });
+  Object.keys(body || {}).forEach(function (k) { if (["instrument", "note", "repeat", "schedule", "assignment", "at", "view", "message", "to", "yes", "kind", "from"].indexOf(k) >= 0) payload[k] = body[k]; });
   var out = N.call(app, r.getString("peer"), "/api/steady/peer/act", payload);
   if (action === "leave") { r.set("status", "left"); app.save(r); }
   if (!(action === "reminder" && body && body.view === true)) s.audit(app, e, "linked." + action, remoteLabel(app, r), "");

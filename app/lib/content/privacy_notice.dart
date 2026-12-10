@@ -17,7 +17,8 @@ const privacyNoticeSections = <(String, String)>[
     'What is collected',
     'Your name and email address; your check-ins and anything you write in them; your answers to questionnaires '
         'and exercises; and, only if you turn it on, daily summaries of heart rate, sleep, steps and blood oxygen '
-        'from your watch. Your ID or passport number, which your clinician adds: every file exported about you opens '
+        'from your watch. Medication reminders your clinician sets (the medicine, dose and instructions as they write them) '
+        'and, if they ask you to, whether you took it each time. Your ID or passport number, which your clinician adds: every file exported about you opens '
         'only with it, and if your practice is in Steady\'s network, a clinician at another practice can find you by it '
         'to ask whether they may see your Steady (nothing is shown until you say yes). Also some technical details: '
         'the app version and kind of phone, your time zone, a notification token so the app can tell you when something '

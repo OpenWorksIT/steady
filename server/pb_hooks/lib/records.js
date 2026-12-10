@@ -38,6 +38,8 @@ function patientRecord(app, p, fromMs, toMs, opts) {
   var cks = app.findRecordsByFilter("checkins", "patient = {:p} && created >= {:a} && created <= {:b}", "created", 20000, 0, { p: p.id, a: a, b: b });
   var asg = app.findRecordsByFilter("assignments", "patient = {:p} && status = 'done' && completedAt >= {:a} && completedAt <= {:b}", "completedAt", 20000, 0, { p: p.id, a: a, b: b });
   var pending = app.findRecordsByFilter("assignments", "patient = {:p} && status = 'pending'", "", 1000, 0, { p: p.id }).length;
+  // medication reminders in the period, each reminder and answer (1.5)
+  var medications = require(__hooks + "/lib/meds.js").forRecord(app, p, fromMs, toMs);
 
   var checkins = cks.slice().sort(function (x, y) { return s.answeredMs(x) - s.answeredMs(y); }).map(function (r) {
     var row = { at: iso(s.answeredMs(r)), mood: r.getInt("mood"), anxiety: r.getInt("anxiety"), sleep: r.getInt("sleep"), energy: r.getInt("energy") };
@@ -119,6 +121,7 @@ function patientRecord(app, p, fromMs, toMs, opts) {
     from: iso(fromMs),
     to: iso(toMs),
     checkins: checkins,
+    medications: medications,
     assessments: assessments,
     exercises: exercises,
     flags: flags,

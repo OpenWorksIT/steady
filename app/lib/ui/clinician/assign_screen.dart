@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 
 import '../../app_state.dart';
 import '../../models.dart';
+import '../../schedule.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'medication_screen.dart';
+import 'schedule_editor.dart';
 
 class AssignScreen extends StatefulWidget {
   final String patientId, patientName;
@@ -16,6 +19,9 @@ class AssignScreen extends StatefulWidget {
 class _AssignScreenState extends State<AssignScreen> {
   String? _picked;
   String _repeat = 'once';
+
+  /// A time of day or a custom frequency; null: as soon as it's sent.
+  Schedule? _schedule;
   final _note = TextEditingController();
 
   @override
@@ -29,9 +35,18 @@ class _AssignScreenState extends State<AssignScreen> {
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final inst = all.firstWhere((i) => i.id == _picked);
-    await api.assign(patientId: widget.patientId, instrumentId: inst.id, note: _note.text.trim(), repeat: _repeat);
-    messenger.showSnackBar(SnackBar(content: Text('${inst.name} sent. ${widget.patientName.split(' ').first} will see it now.')));
+    await api.assign(patientId: widget.patientId, instrumentId: inst.id, note: _note.text.trim(), repeat: _repeat, schedule: _schedule);
+    final first = widget.patientName.split(' ').first;
+    messenger.showSnackBar(SnackBar(
+        content: Text(_schedule == null ? '${inst.name} sent. $first will see it now.' : '${inst.name} sent. It reaches $first ${_schedule!.describe()}.')));
     nav.pop(true);
+  }
+
+  Future<void> _medication() async {
+    final nav = Navigator.of(context);
+    final done = await nav.push<bool>(
+        MaterialPageRoute(builder: (_) => MedicationScreen(patientId: widget.patientId, patientName: widget.patientName)));
+    if (done == true) nav.pop(true);
   }
 
   @override
@@ -82,24 +97,39 @@ class _AssignScreenState extends State<AssignScreen> {
                     style: context.tt.bodySmall?.copyWith(color: context.sc.ink3)),
               const SectionHeader('Exercises'),
               for (final i in ex) option(i),
-              const SectionHeader('How often'),
-              // the cadences of Kempie's measurement paper: weekly check-ins, a monthly AWARE,
-              // a quarterly AUDIT (a server before 1.3.1 accepts once, daily and weekly)
-              Wrap(spacing: 8, runSpacing: 4, children: [
-                for (final r in const [
-                  ('once', 'Once'),
-                  ('daily', 'Daily'),
-                  ('weekly', 'Weekly'),
-                  ('fortnightly', 'Fortnightly'),
-                  ('monthly', 'Monthly'),
-                  ('quarterly', 'Quarterly'),
-                ])
-                  ChoiceChip(
-                    label: Text(r.$2),
-                    selected: _repeat == r.$1,
-                    onSelected: (_) => setState(() => _repeat = r.$1),
+              const SectionHeader('Medication'),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _medication,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(children: [
+                      const Glyph(Icons.medication_outlined, calm: true),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('Medication reminder', style: context.tt.titleMedium),
+                          Text('Remind them to take a medicine, with your dose and instructions, at the times you choose.',
+                              style: context.tt.bodySmall?.copyWith(color: context.sc.ink2)),
+                        ]),
+                      ),
+                      Icon(Icons.chevron_right, color: context.sc.ink3),
+                    ]),
                   ),
-              ]),
+                ),
+              ),
+              const SectionHeader('How often, and when'),
+              // the cadences of Kempie's measurement paper: weekly check-ins, a monthly AWARE,
+              // a quarterly AUDIT; from 1.5 at a time of day, or on a custom schedule
+              ScheduleEditor(
+                repeat: _repeat,
+                schedule: _schedule,
+                onChanged: (r, s) => setState(() {
+                  _repeat = r;
+                  _schedule = s;
+                }),
+              ),
               const SizedBox(height: 16),
               TextField(
                 controller: _note,
