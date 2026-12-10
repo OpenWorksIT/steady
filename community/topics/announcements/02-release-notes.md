@@ -45,6 +45,7 @@ Your app's version is at the bottom of Settings. The master clinician also sees 
 | 1.3.3 | 27 Nov 2026 | A fix for 1.3.2: signing in to the forum from OpenWorks' own server |
 | 1.3.4 | 1 Dec 2026 | Papers are written together as wikis: "Publishing a paper", in Research and studies, says how |
 | 1.4.0 | 10 Dec 2026 | Daily check-in reminders, at a time you choose for each patient; patients' ID numbers, and every export locked with one; a tidier audit report. Sharing a patient with another practice is built, and stays off until it's cleared. See "What's new in Steady 1.4" |
+| 1.5.0 | 10 Dec 2026 | Questionnaires and exercises at a time of day, or on a schedule of your own; medication reminders, with your dose and instructions, and if you ask, whether they took it; exports for colleagues a patient is shared with. See "What's new in Steady 1.5" |
 
 1.0.1, 1.0.3 and 1.2.1 were never released on their own.
 
