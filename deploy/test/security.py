@@ -1010,8 +1010,11 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
                        (f"/api/steady/people/{a}/reset-password", {}), (f"/api/steady/patients/{a}/share", {"clinician": d2, "shared": True})):
         s, r = call("POST", path, doc2, body)
         check(H, f"sharing is read only: {path.split('/')[-1]} is refused", s in (403, 404), r)
-    s, r = call("GET", f"/api/steady/patients/{a}/export", doc2)
-    check(H, "only the patient's own clinician can export their record", s == 404, r)
+    # 1.5: anyone who can see a patient exports them; only their own clinician adds the ID number
+    s, r = call("GET", f"/api/steady/patients/{a}/export", doc2, query={"lock": "1"})
+    check(H, "a colleague a patient is shared with may export them, once their own clinician adds the ID number", s == 409 and "own clinician" in json.dumps(r), r)
+    s, r = call("POST", f"/api/steady/patients/{a}/id-number", doc2, {"kind": "passport", "number": "X1234567"})
+    check(H, "a colleague can't add or change the ID number", s == 404, r)
     s, r = call("GET", f"/api/steady/patients/{b}/summary", doc2)
     check(H, "sharing one patient shares nothing else", s == 404, r)
     s, ct = call("GET", "/api/steady/me/care-team", patA)
