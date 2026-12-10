@@ -9,16 +9,19 @@ import 'heidi_pdf.dart';
 import 'report_pdf.dart';
 import 'save_file.dart';
 import 'workbook.dart';
+import 'workbook_lock.dart';
 
 const _xlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-Future<bool> _confirm(BuildContext context, String what) async {
+/// [locked]: the file opens only with a password, said how.
+Future<bool> _confirm(BuildContext context, String what, {String locked = ''}) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
       title: Text('Export $what'),
-      content: const Text('The file holds confidential health information. Save it to the patient file or the '
-          'practice\'s records, not to email, chat or a shared folder. The export is noted in the audit log.'),
+      content: Text('The file holds confidential health information. Save it to the patient file or the '
+          'practice\'s records, not to email, chat or a shared folder. The export is noted in the audit log.'
+          '${locked.isEmpty ? '' : '\n\n$locked'}'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
         FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Export')),
@@ -26,6 +29,163 @@ Future<bool> _confirm(BuildContext context, String what) async {
     ),
   );
   return ok == true;
+}
+
+const _lockedById = 'It opens only with the patient\'s ID number. If you send it to someone, give them the number '
+    'another way, by phone for example, never in the same email.';
+
+/// Asks for a patient's ID number, or a new one ([current]). Returns it as saved, or null.
+Future<PatientIdNumber?> editIdNumber(BuildContext context, String patientId, {String why = '', PatientIdNumber? current}) async {
+  final api = AppScope.api(context);
+  var kind = current?.kind == 'passport' ? 'passport' : 'sa';
+  final ctl = TextEditingController();
+  String? error;
+  PatientIdNumber? saved;
+  var busy = false;
+  await showDialog<void>(
+    context: context,
+    builder: (c) => StatefulBuilder(
+      builder: (c, setLocal) => AlertDialog(
+        title: Text(current == null ? 'Their ID number' : 'Change their ID number'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (why.isNotEmpty) ...[Text(why), const SizedBox(height: 12)],
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'sa', label: Text('South African ID')),
+                ButtonSegment(value: 'passport', label: Text('Passport or other')),
+              ],
+              selected: {kind},
+              onSelectionChanged: (v) => setLocal(() {
+                kind = v.first;
+                error = null;
+              }),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctl,
+              autofocus: true,
+              // keyboards don't learn from what's typed here
+              enableIMEPersonalizedLearning: false,
+              autocorrect: false,
+              enableSuggestions: false,
+              keyboardType: kind == 'sa' ? TextInputType.number : TextInputType.text,
+              textCapitalization: TextCapitalization.characters,
+              decoration: InputDecoration(
+                labelText: kind == 'sa' ? 'ID number (13 digits)' : 'Passport or ID number',
+                errorText: error,
+                errorMaxLines: 3,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+                'It\'s the password for every PDF report and workbook you export for them, and how another practice '
+                'can find them to ask to see their Steady (they agree on their phone first). Only their own clinician sees '
+                'it; the audit log notes when it was added, never the number.',
+                style: Theme.of(c).textTheme.bodySmall),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: busy ? null : () => Navigator.pop(c), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    setLocal(() => busy = true);
+                    try {
+                      saved = await api.setIdNumber(patientId, kind: kind, number: ctl.text);
+                      if (c.mounted) Navigator.pop(c);
+                    } catch (e) {
+                      setLocal(() {
+                        busy = false;
+                        error = errorText(e);
+                      });
+                    }
+                  },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    ),
+  );
+  ctl.dispose();
+  return saved;
+}
+
+/// No export for anyone without their ID number on file: asks for it first. False when it's
+/// still not there.
+Future<bool> ensureIdNumber(BuildContext context, String patientId) async {
+  final api = AppScope.api(context);
+  try {
+    if (await api.idNumber(patientId) != null) return true;
+  } catch (e) {
+    if (context.mounted) showSnack(context, errorText(e));
+    return false;
+  }
+  if (!context.mounted) return false;
+  final added = await editIdNumber(context, patientId,
+      why: 'Every export for a patient opens only with their ID number, so it\'s needed before the first one.');
+  return added != null;
+}
+
+/// A password of the clinician's own, for the workbook of all their patients. Null: cancelled.
+Future<String?> _choosePassword(BuildContext context) async {
+  final a = TextEditingController(), b = TextEditingController();
+  String? error;
+  String? chosen;
+  await showDialog<void>(
+    context: context,
+    builder: (c) => StatefulBuilder(
+      builder: (c, setLocal) => AlertDialog(
+        title: const Text('A password for this file'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('The workbook holds all your patients, so it opens with a password you choose: at least 10 '
+                'characters. Steady doesn\'t keep it, and without it the file can\'t be opened.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: a,
+              obscureText: true,
+              autofocus: true,
+              enableIMEPersonalizedLearning: false,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(labelText: 'Password', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: b,
+              obscureText: true,
+              enableIMEPersonalizedLearning: false,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(labelText: 'Again', errorText: error, border: const OutlineInputBorder()),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              if (a.text.length < 10) {
+                setLocal(() => error = 'At least 10 characters.');
+              } else if (a.text != b.text) {
+                setLocal(() => error = 'The two don\'t match.');
+              } else {
+                chosen = a.text;
+                Navigator.pop(c);
+              }
+            },
+            child: const Text('Lock it with this'),
+          ),
+        ],
+      ),
+    ),
+  );
+  a.dispose();
+  b.dispose();
+  return chosen;
 }
 
 Future<void> _run(BuildContext context, Future<void> Function() fn) async {
@@ -41,20 +201,23 @@ Future<void> _run(BuildContext context, Future<void> Function() fn) async {
   }
 }
 
-/// A PDF report with charts for one patient.
+/// A PDF report with charts for one patient, locked with their ID number.
 Future<void> exportPatientPdf(BuildContext context, String patientId) async {
   final api = AppScope.api(context);
   final logoPath = AppScope.of(context).config.brandLogo;
-  if (!await _confirm(context, 'a PDF report')) return;
+  if (!await ensureIdNumber(context, patientId) || !context.mounted) return;
+  if (!await _confirm(context, 'a PDF report', locked: _lockedById)) return;
   if (!context.mounted) return;
   await _run(context, () async {
     final bundle = ExportBundle.fromJson(await api.exportPatient(patientId));
     if (bundle.patients.isEmpty) throw const FormatException('Nothing to export.');
+    if (bundle.password.isEmpty) throw const FormatException('The server sent no ID number to lock the file with.');
     final p = bundle.patients.first;
     final logo = await api.brandLogo(logoPath);
-    final bytes = await buildPdfReport(bundle, p, practiceLogo: logo);
-    await saveBytes(bytes, 'steady-${fileSafe(p.name)}-${dayText(bundle.generatedAt)}.pdf', 'application/pdf',
-        subject: 'Steady report: ${p.name}');
+    final bytes = await buildPdfReport(bundle, p, practiceLogo: logo, password: bundle.password);
+    // the name in neither the file's name nor the subject: they show even when the file is locked
+    await saveBytes(bytes, 'steady-report-${initials(p.name)}-${dayText(bundle.generatedAt)}.pdf', 'application/pdf',
+        subject: 'Steady report');
   });
 }
 
@@ -128,6 +291,8 @@ Future<void> exportHeidiPdf(BuildContext context, String patientId) async {
     ),
   );
   if (go != true || !context.mounted) return;
+  // needed on file like any export; this file isn't locked, so an AI scribe can read it
+  if (!await ensureIdNumber(context, patientId) || !context.mounted) return;
   if (!await _confirm(context, 'for AI note-taking')) return;
   if (!context.mounted) return;
   await _run(context, () async {
@@ -138,8 +303,8 @@ Future<void> exportHeidiPdf(BuildContext context, String patientId) async {
     final p = bundle.patients.first;
     final bytes = await buildHeidiPdf(bundle, p, kind: kind, previous: last);
     final part = kind == HeidiKind.since && last != null ? '-part${last.part + 1}' : '';
-    await saveBytes(bytes, 'steady-ai-notes-${fileSafe(p.name)}-${dayText(bundle.generatedAt)}$part.pdf', 'application/pdf',
-        subject: 'Steady for AI notes: ${p.name}');
+    await saveBytes(bytes, 'steady-ai-notes-${initials(p.name)}-${dayText(bundle.generatedAt)}$part.pdf', 'application/pdf',
+        subject: 'Steady for AI notes');
     if (kind != HeidiKind.range) {
       await api.markHeidiExport(patientId,
           kind: kind == HeidiKind.since ? 'since' : 'all', from: p.from == null ? (from ?? dayText(today)) : dayText(p.from!), to: to);
@@ -147,16 +312,43 @@ Future<void> exportHeidiPdf(BuildContext context, String patientId) async {
   });
 }
 
-/// An Excel workbook for one patient, or all of this clinician's patients when [patientId] is null.
+/// An Excel workbook for one patient (locked with their ID number), or all of this clinician's
+/// patients when [patientId] is null (locked with a password the clinician chooses; patients
+/// without an ID number on file are left out, and named).
 Future<void> exportExcel(BuildContext context, {String? patientId}) async {
   final api = AppScope.api(context);
-  if (!await _confirm(context, patientId == null ? 'all your patients to Excel' : 'to Excel')) return;
+  var password = '';
+  if (patientId != null) {
+    if (!await ensureIdNumber(context, patientId) || !context.mounted) return;
+    if (!await _confirm(context, 'to Excel', locked: _lockedById)) return;
+  } else {
+    if (!await _confirm(context, 'all your patients to Excel')) return;
+    if (!context.mounted) return;
+    password = await _choosePassword(context) ?? '';
+    if (password.isEmpty) return;
+  }
   if (!context.mounted) return;
+  List<String> leftOut = const [];
   await _run(context, () async {
     final bundle = ExportBundle.fromJson(patientId == null ? await api.exportAll() : await api.exportPatient(patientId));
-    final name = patientId == null || bundle.patients.isEmpty ? 'all-patients' : fileSafe(bundle.patients.first.name);
-    await saveBytes(buildWorkbook(bundle), 'steady-$name-${dayText(bundle.generatedAt)}.xlsx', _xlsx, subject: 'Steady export');
+    if (patientId != null) password = bundle.password;
+    if (password.isEmpty) throw const FormatException('The server sent no ID number to lock the file with.');
+    leftOut = bundle.leftOut;
+    final name = patientId == null || bundle.patients.isEmpty ? 'all-patients' : initials(bundle.patients.first.name);
+    await saveBytes(lockWorkbook(buildWorkbook(bundle), password), 'steady-$name-${dayText(bundle.generatedAt)}.xlsx', _xlsx,
+        subject: 'Steady export');
   });
+  if (leftOut.isNotEmpty && context.mounted) {
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('${leftOut.length} ${leftOut.length == 1 ? 'patient' : 'patients'} left out'),
+        content: Text('No export includes a patient until their ID number is on file: ${leftOut.join(', ')}. '
+            'Add it from their page (Patient settings > ID number), then export again.'),
+        actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+      ),
+    );
+  }
 }
 
 /// Shows a temporary password once, for the person who reset it to pass on.

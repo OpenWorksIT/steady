@@ -373,6 +373,9 @@ class Score {
 
 class Assignment {
   final String id, patientId, clinicianId, instrumentId, status, note, repeat;
+
+  /// Who sent it, when that was the patient's primary clinician at another practice ('' otherwise).
+  final String byName;
   final bool selfStarted;
   final DateTime? created, availableFrom, completedAt;
   final Map<String, dynamic> result;
@@ -393,6 +396,7 @@ class Assignment {
     required this.result,
     required this.score,
     required this.instrument,
+    this.byName = '',
   });
 
   factory Assignment.fromRecord(RecordModel r) {
@@ -413,6 +417,7 @@ class Assignment {
       result: asMap(r.data['result']),
       score: Score.fromJson(r.data['score']),
       instrument: inst == null ? null : Instrument.fromRecord(inst),
+      byName: r.getStringValue('byName'),
     );
   }
 
@@ -541,7 +546,14 @@ class PatientSummary {
   /// (not asked yet), and when they answered.
   final String contact;
   final DateTime? contactAt;
+
+  /// Clinicians at other practices the patient lets see their Steady (docs/SHARING.md), and the
+  /// primary clinician when that's one of them (null: primary care is at this practice).
+  final List<({String name, String practice})> linked;
+  final ({String name, String practice})? primaryElsewhere;
   PatientSummary({
+    this.linked = const [],
+    this.primaryElsewhere,
     this.contact = '',
     this.contactAt,
     this.deletionRequestedAt,
@@ -594,6 +606,10 @@ class PatientSummary {
       whyHere: '${asMap(asMap(j['attention'])['why'])['text'] ?? ''}',
       contact: '${asMap(j['contact'])['answer'] ?? ''}',
       contactAt: fromMs(asMap(j['contact'])['at']),
+      linked: asList(j['linked']).map((x) => (name: '${asMap(x)['name'] ?? ''}', practice: '${asMap(x)['practice'] ?? ''}')).toList(),
+      primaryElsewhere: j['primaryElsewhere'] is Map
+          ? (name: '${asMap(j['primaryElsewhere'])['name'] ?? ''}', practice: '${asMap(j['primaryElsewhere'])['practice'] ?? ''}')
+          : null,
     );
   }
 

@@ -705,6 +705,7 @@ module.exports = {
   validateExerciseResult: validateExerciseResult,
   validateCheckin: validateCheckin,
   dailySeries: dailySeries,
+  startOfDayUtc: startOfDayUtc,
   reviewFlags: reviewFlags,
   attention: attention,
   sortByAttention: sortByAttention,

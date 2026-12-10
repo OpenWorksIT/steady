@@ -112,8 +112,9 @@ type fakeSteady struct {
 	commOld  bool           // Steady 1.2.0: takes the fleet view's setting but still says off
 	door     map[string]any // when set: the server's frontDoor and tripwires (1.2.7)
 	trip     map[string]any
-	trail    map[string]any // when set: the trail it gives for 198.51.100.7 (1.2.8)
-	trails   []string       // the addresses asked about
+	trail    map[string]any   // when set: the trail it gives for 198.51.100.7 (1.2.8)
+	trails   []string         // the addresses asked about
+	netSet   []map[string]any // what the fleet view told it about the network
 }
 
 func newFakeSteady(t *testing.T) *fakeSteady {
@@ -182,6 +183,13 @@ func newFakeSteady(t *testing.T) *fakeSteady {
 			} else if f.comm != nil {
 				f.comm["on"] = false
 			}
+			f.mu.Unlock()
+			w.Write([]byte(`{"on":` + fmt.Sprint(b["on"] == true) + `}`))
+		case r.URL.Path == "/api/steady/fleet/network" && r.Method == "POST" && r.Header.Get("X-Steady-Fleet") == "fleet-key-0123456789abcdefgh":
+			var b map[string]any
+			json.NewDecoder(r.Body).Decode(&b)
+			f.mu.Lock()
+			f.netSet = append(f.netSet, b)
 			f.mu.Unlock()
 			w.Write([]byte(`{"on":` + fmt.Sprint(b["on"] == true) + `}`))
 		case r.URL.Path == "/api/steady/fleet/reset" && r.Method == "POST" && r.Header.Get("X-Steady-Fleet") == "fleet-key-0123456789abcdefgh":

@@ -22,6 +22,7 @@ import 'update_notice.dart';
 import 'source_link.dart';
 import 'patient/contact_consent.dart';
 import 'patient/delete_account_screen.dart';
+import 'patient/sharing.dart';
 import 'patient/watch_screens.dart';
 import 'theme.dart';
 import 'clinician/patient_care.dart';
@@ -103,6 +104,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ],
             if (state.isPatient) const _CareTeam(),
+            if (state.isPatient) const SharingSettingsTile(),
             if (state.isPatient && state.config.contactAsk) const _ContactSwitch(),
             if (state.isPatient) const _DailyWordsSwitch(),
             if (state.isClinician) ...[

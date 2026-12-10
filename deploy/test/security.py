@@ -31,6 +31,22 @@ import devicelink
 import radrdata
 
 
+
+def random_sa_id():
+    """A made-up South African ID number that passes the checks (a real date, the Luhn digit)."""
+    import random as _r
+    born = f"{_r.randint(50, 99):02d}{_r.randint(1, 12):02d}{_r.randint(1, 28):02d}"
+    body = born + f"{_r.randint(0, 9999):04d}" + "08"
+    digits = [int(x) for x in body]
+    total = 0
+    for i, d in enumerate(reversed(digits)):
+        if i % 2 == 0:
+            d *= 2
+            if d > 9:
+                d -= 9
+        total += d
+    return body + str((10 - total % 10) % 10)
+
 def load_env():
     env = dict(os.environ)
     p = pathlib.Path(__file__).with_name(".env")
@@ -738,23 +754,23 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
 
         # confirm it's you
         C = "confirm it's you"
-        s, r = call("GET", "/api/steady/export", web, confirm=False, headers={"X-Steady-Device": laptop["key"]})
+        s, r = call("GET", "/api/steady/export", web, query={"lock": "1"}, confirm=False, headers={"X-Steady-Device": laptop["key"]})
         check(C, "an export needs a fresh confirmation", s == 403 and "confirm_needed" in json.dumps(r), r)
         s, r = call("POST", "/api/steady/me/confirm", web, {"device": laptop})
         check(C, "a browser can't confirm with its device key alone", s == 400, r)
         s, r = call("POST", "/api/steady/me/confirm", web, {"device": S5.device})
         check(C, "a phone confirms with its own key (after its screen lock)", s == 200 and r.get("how") == "device", r)
-        s, r = call("GET", "/api/steady/export", web, confirm=False, headers={"X-Steady-Device": laptop["key"]})
+        s, r = call("GET", "/api/steady/export", web, query={"lock": "1"}, confirm=False, headers={"X-Steady-Device": laptop["key"]})
         check(C, "confirming on the phone doesn't count for the browser", s == 403 and "confirm_needed" in json.dumps(r), r)
         s, r = call("POST", "/api/steady/me/confirm", S2.token, {"device": S5.device})
         check(C, "one person's device doesn't confirm for another", s == 400, r)
-        s, r = call("GET", "/api/steady/export", S2.token, confirm=False)
+        s, r = call("GET", "/api/steady/export", S2.token, query={"lock": "1"}, confirm=False)
         check(C, "confirming is per person", s == 403, r)
         s, r = call("POST", "/api/steady/me/confirm", web, {"code": "000000"}, headers={"X-Steady-Device": laptop["key"]})
         check(C, "a wrong authenticator code doesn't confirm", s == 400, r)
         s, r = call("POST", "/api/steady/me/confirm", web, {"code": fresh_code()}, headers={"X-Steady-Device": laptop["key"]})
         check(C, "the authenticator code confirms on the web", s == 200 and r.get("how") == "code", r)
-        s, r = call("GET", "/api/steady/export", web, confirm=False, headers={"X-Steady-Device": laptop["key"]})
+        s, r = call("GET", "/api/steady/export", web, query={"lock": "1"}, confirm=False, headers={"X-Steady-Device": laptop["key"]})
         check(C, "after confirming, the export works", s == 200, r)
         S6 = staff(su, f"m6-{tag}@sec.test", "Dr Six", master=True)
         s, r = call("GET", "/api/steady/me/devices", S6.token)
@@ -762,7 +778,7 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
         for path, method, body in ((f"/api/steady/people/{S3.id}/reset-password", "POST", {}),
                                    (f"/api/steady/admin/people/{S3.id}/active", "POST", {"active": False}),
                                    ("/api/steady/admin/people", "POST", {"role": "admin", "name": "X", "email": f"x-{tag}@sec.test"}),
-                                   ("/api/steady/audit", "GET", None), ("/api/steady/export", "GET", None),
+                                   ("/api/steady/audit", "GET", None), ("/api/steady/export?lock=1", "GET", None),
                                    (f"/api/steady/me/devices/{six_phone}/remove", "POST", {})):
             s, r = call(method, path, S6.token, body, confirm=False)
             check(C, f"{method} {path.replace(S3.id, '<id>').replace(six_phone, '<id>')} asks the master clinician to confirm first", s == 403 and "confirm_needed" in json.dumps(r), r)
@@ -1033,19 +1049,75 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
     s, r = call("POST", f"/api/steady/admin/people/{d1}/active", doc1, {"active": False})
     check(O, "the master clinician can't stop their own account", s == 403, r)
 
-    # ---- exports
+    # ---- ID numbers: each export opens with one, so none without it
     E = "exports"
-    s, ex = call("GET", f"/api/steady/patients/{a}/export", doc1)
+    s, r = call("GET", f"/api/steady/patients/{a}/export", doc1)
+    check(E, "an app that can't lock the file gets no export", s == 409 and "update-app" in json.dumps(r), r)
+    s, r = call("GET", "/api/steady/export", doc1)
+    check(E, "nor everyone's workbook", s == 409 and "update-app" in json.dumps(r), r)
+    s, r = call("GET", f"/api/steady/patients/{a}/export", doc1, query={"lock": "1"})
+    check(E, "no export before the patient's ID number is on file", s == 409 and "id-number-needed" in json.dumps(r), r)
+    sa_id = random_sa_id()
+    s, r = call("POST", f"/api/steady/patients/{a}/id-number", doc2, {"kind": "sa", "number": sa_id})
+    check(E, "another clinician can't set a patient's ID number", s == 404, r)
+    s, r = call("POST", f"/api/steady/patients/{a}/id-number", patA, {"kind": "sa", "number": sa_id})
+    check(E, "a patient can't set their own ID number through the app", s == 403, r)
+    s, r = call("POST", f"/api/steady/patients/{a}/id-number", doc1, {"kind": "sa", "number": sa_id[:-1] + str((int(sa_id[-1]) + 1) % 10)})
+    check(E, "an ID number with the wrong check digit is refused", s == 400, r)
+    s, r = call("POST", f"/api/steady/patients/{a}/id-number", doc1, {"kind": "sa", "number": sa_id})
+    check(E, "their clinician adds a checked ID number, shown only by its last four", s == 200 and r.get("idNumber", {}).get("ending") == sa_id[-4:] and sa_id not in json.dumps(r), r)
+    # PocketBase ignores hidden fields in a patient's request (the update rule refuses them too)
+    s, r = call("PATCH", f"/api/collections/users/records/{a}", patA, {"idNumber": "8001015009087"})
+    s2, held = call("GET", f"/api/collections/users/records/{a}", su)
+    check(E, "a patient can't change it through the REST API", s in (200, 400, 403, 404) and s2 == 200 and held.get("idNumber") == sa_id, [s, s2])
+    s, r = call("GET", f"/api/collections/users/records/{a}", patA)
+    check(E, "the REST API never sends it, not even to the patient", sa_id not in json.dumps(r) and "idNumber" not in r, r)
+    s, logs = call("GET", "/api/collections/auditlog/records", su, query={"filter": f"action='patient.id-number' && patient='{a}'", "perPage": 10})
+    check(E, "the access log says it was added, never the number", items(logs) and all(sa_id not in json.dumps(i) for i in items(logs)), items(logs))
+    s, ex = call("GET", f"/api/steady/patients/{a}/export", doc1, query={"lock": "1"})
+    check(E, "the export carries the file's password apart from the record", s == 200 and (ex.get("lock") or {}).get("value") == sa_id
+          and sa_id not in json.dumps(ex.get("patients")), ex.get("lock"))
     rec = (ex.get("patients") or [{}])[0]
     check(E, "the clinician exports a patient's record", s == 200 and len(rec.get("checkins", [])) >= 2 and rec.get("patient", {}).get("id") == a, list(ex))
     check(E, "the export carries questionnaire answers and the questions", any(x.get("answers") for x in rec.get("assessments", [])) and "phq9" in rec.get("instruments", {}), rec.get("assessments"))
-    s, allx = call("GET", "/api/steady/export", doc1)
+    s, allx = call("GET", "/api/steady/export", doc1, query={"lock": "1"})
     ids = {p["patient"]["id"] for p in allx.get("patients", [])}
     check(E, "the full export has the clinician's own patients only", s == 200 and a in ids and c not in ids and g not in ids, sorted(ids))
     s, r = call("GET", f"/api/steady/patients/{a}/export", patA)
     check(E, "patients can't use the export route", s == 403, r)
     s, logs = call("GET", "/api/collections/auditlog/records", su, query={"filter": f"actor='{d1}' && action~'export'", "perPage": 50})
     check(E, "exports are audit-logged", {"patient.export", "patients.export"} <= {i["action"] for i in items(logs)}, [i["action"] for i in items(logs)])
+
+    # ---- between practices (docs/SHARING.md): only signed calls from a known server; patients decide
+    N = "between practices"
+    fake = {"from": "elsewhere", "to": "here", "time": int(time.time() * 1000), "nonce": "abcdefghijklmnop1234",
+            "payload": json.dumps({"kind": "sa", "number": sa_id, "requestId": "a" * 24, "clinician": {"id": "x1", "name": "Dr Nobody"}}), "sig": "0" * 64}
+    for route in ("link-request", "sync", "patient", "act"):
+        s, r = call("POST", f"/api/steady/peer/{route}", None, {})
+        s2, r2 = call("POST", f"/api/steady/peer/{route}", None, fake)
+        check(N, f"/api/steady/peer/{route} answers an unsigned or forged call with a plain 404", s == 404 and s2 == 404 and sa_id not in json.dumps(r2), [s, s2])
+    s, net = call("GET", "/api/steady/network", doc1)
+    check(N, "a clinician sees the practices in the network by name only", s == 200 and all(set(p) <= {"id", "name"} for p in net.get("practices", [])), net)
+    if not net.get("on"):
+        s, r = call("POST", "/api/steady/linked", doc1, {"practice": "elsewhere", "kind": "sa", "number": sa_id})
+        check(N, "outside the network, nobody elsewhere can be asked for", s in (400, 502), r)
+    s, r = call("GET", "/api/steady/linked", patA)
+    check(N, "patients can't use the other-practice routes", s == 403, r)
+    s, r = call("GET", f"/api/steady/patients/{a}/links", doc2)
+    check(N, "another clinician can't see who else sees a patient", s == 404, r)
+    s, r = call("GET", f"/api/steady/patients/{a}/links", doc1)
+    check(N, "the patient's clinician sees where they're registered and that primary care is here", s == 200 and r.get("primary", {}).get("here") is True, r)
+    s, r = call("GET", "/api/steady/me/sharing", patA)
+    check(N, "a patient sees who asks to see their Steady (nobody yet)", s == 200 and r.get("asks") == [] and r.get("links") == [], r)
+    s, r = call("POST", "/api/steady/me/sharing", patA, {"link": "nosuchlink00000", "answer": "yes"})
+    check(N, "a patient can't answer a request that isn't theirs", s == 404, r)
+    for col in ("peerlinks", "remotepatients", "peernonces"):
+        s1, r1 = call("GET", f"/api/collections/{col}/records", patA)
+        s2, r2 = call("GET", f"/api/collections/{col}/records", doc1)
+        check(N, f"{col} isn't open through the REST API", s1 in (403, 404) and s2 in (403, 404), [s1, s2])
+    s, r = call("PATCH", f"/api/collections/users/records/{a}", patA, {"primaryPeer": "elsewhere", "primaryLink": "x"})
+    s2, me = call("GET", f"/api/collections/users/records/{a}", su)
+    check(N, "a patient can't set who their primary clinician is through the REST API", s in (200, 400, 403, 404) and s2 == 200 and not me.get("primaryPeer") and not me.get("primaryLink"), [s, s2])
 
     # ---- a patient deleting their account (asked in the app, done by the practice)
     X = "account deletion"

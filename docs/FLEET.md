@@ -229,6 +229,22 @@ addresses come in through it). A
 server's page shows its community and who's waiting, with the command to approve each; Checks
 lists who's waiting, and anything the fleet view and the server disagree on.
 
+**Steady's network** ([SHARING.md](SHARING.md)): which practices' servers may share a patient
+when that patient says yes. The fleet view makes a key for each pair and tells each server its
+peers; live servers peer only with live servers, test servers only with test servers.
+
+```bash
+sudo /opt/steady-ops/fleet/fleet.sh network                 # who is in it
+sudo /opt/steady-ops/fleet/fleet.sh network vr on            # a practice joins (asks you to type vr)
+sudo /opt/steady-ops/fleet/fleet.sh network test on --test   # a test server, with the other test servers
+sudo /opt/steady-ops/fleet/fleet.sh network vr off           # leaves: its keys go, the others are told
+sudo /opt/steady-ops/fleet/fleet.sh network push             # tell every server again (one was down)
+```
+
+`network.json` keeps the members and the pair keys, readable only by the fleet view; `network`
+never prints a key. A practice joins only when it asks to, after the lawyer's points in
+SHARING.md are settled.
+
 **Who can sign in to the website**, and as what:
 
 ```bash

@@ -2,7 +2,7 @@ name: steady
 description: "Steady: between-session check-ins, questionnaires and exercises for mental healthcare practices."
 publish_to: "none"
 # Steady's version: the same as VERSION at the top of the repository (CI checks; docs/VERSIONS.md)
-version: 1.3.4+134
+version: 1.4.0+140
 
 environment:
   sdk: ">=3.10.0 <4.0.0"
@@ -34,6 +34,9 @@ dependencies:
   # file (BSD-3), and downloads in the web app (BSD-3)
   pdf: ^3.11.3
   excel: ^4.0.6
+  # Exports open only with a password (the patient's ID number): AES and SHA-2 for the PDF's and
+  # the workbook's own encryption (MIT)
+  pointycastle: ^4.0.0
   share_plus: ^13.3.1
   web: ^1.1.0
   # push bridges (in this repo): Apple's service on iOS; Firebase Cloud Messaging on Android

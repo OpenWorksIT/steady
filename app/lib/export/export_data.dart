@@ -310,13 +310,29 @@ class ExportBundle {
   final String practice, clinician;
   final DateTime generatedAt;
   final List<ExportPatient> patients;
-  ExportBundle(this.practice, this.clinician, this.generatedAt, this.patients);
+
+  /// One patient's export: their ID number, the file's password (never printed in it).
+  final String password;
+
+  /// Everyone's export: the patients left out because their ID number isn't on file yet.
+  final List<String> leftOut;
+  ExportBundle(this.practice, this.clinician, this.generatedAt, this.patients, {this.password = '', this.leftOut = const []});
   factory ExportBundle.fromJson(Map<String, dynamic> j) => ExportBundle(
         '${j['practice'] ?? ''}',
         '${j['clinician'] ?? ''}',
         _date(j['generatedAt']) ?? DateTime.now(),
         asList(j['patients']).map((p) => ExportPatient.fromJson(asMap(p))).toList(),
+        password: '${asMap(j['lock'])['value'] ?? ''}',
+        leftOut: asList(j['leftOut']).map((x) => '$x').toList(),
       );
+}
+
+/// A file name part that doesn't give the patient away (an intercepted email shows the file's
+/// name even when the file is locked): their initials.
+String initials(String name) {
+  final parts = name.split(RegExp(r'[^A-Za-z]+')).where((w) => w.isNotEmpty).toList();
+  final i = parts.take(3).map((w) => w[0].toUpperCase()).join();
+  return i.isEmpty ? 'patient' : i;
 }
 
 String two(int n) => n.toString().padLeft(2, '0');

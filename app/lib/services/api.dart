@@ -230,13 +230,52 @@ class Person {
   bool get isSupport => role == 'support';
 }
 
+/// A patient at another practice, read through this practice's server (services/sharing.dart):
+/// their id on this clinician's screens is "peer:<request>".
+bool isLinkedPatient(String patientId) => patientId.startsWith('peer:');
+
+/// The route for one patient's [what]: their own practice's, or, for a patient at another
+/// practice, the one that reads it from there ([linked], when it's named differently).
+String patientRoute(String patientId, String what, {String? linked}) => isLinkedPatient(patientId)
+    ? '/api/steady/linked/${patientId.substring(5)}/${linked ?? what}'
+    : '/api/steady/patients/$patientId/$what';
+
+/// What a screen shows of a patient's ID number: its kind and last four characters.
+class PatientIdNumber {
+  final String kind, label, ending;
+  PatientIdNumber(this.kind, this.label, this.ending);
+  factory PatientIdNumber.fromJson(Map<String, dynamic> j) =>
+      PatientIdNumber('${j['kind'] ?? ''}', '${j['label'] ?? ''}', '${j['ending'] ?? ''}');
+}
+
+/// A patient's daily check-in reminder (off unless their clinician sets a time), with how many of
+/// the last [days] days they checked in on.
+class PatientReminder {
+  final bool on;
+  final String at, setBy;
+  final DateTime? setAt, lastCheckin;
+  final int days, checkedIn;
+  PatientReminder(this.on, this.at, this.setBy, this.setAt, this.lastCheckin, this.days, this.checkedIn);
+  factory PatientReminder.fromJson(Map<String, dynamic> j) {
+    final p = asMap(j['participation']);
+    return PatientReminder(j['on'] == true, '${j['at'] ?? ''}', '${j['setBy'] ?? ''}', fromMs(j['setAt']), fromMs(p['last']),
+        (p['days'] as num?)?.toInt() ?? 14, (p['checkedIn'] as num?)?.toInt() ?? 0);
+  }
+}
+
 /// One line of the audit report.
 class AuditRow {
   final DateTime? at;
   final String actor, action, target, patient, ip;
-  AuditRow(this.at, this.actor, this.action, this.target, this.patient, this.ip);
+
+  /// A look at several patients at once (the patient list, an export of everyone): who was in
+  /// it. In a report for one patient, only them; [others] says how many more were in it.
+  final List<String> patients;
+  final int others;
+  AuditRow(this.at, this.actor, this.action, this.target, this.patient, this.ip, {this.patients = const [], this.others = 0});
   factory AuditRow.fromJson(Map<String, dynamic> j) => AuditRow(fromMs(j['at']), '${j['actor'] ?? ''}', '${j['action'] ?? ''}',
-      '${j['target'] ?? ''}', '${j['patient'] ?? ''}', '${j['ip'] ?? ''}');
+      '${j['target'] ?? ''}', '${j['patient'] ?? ''}', '${j['ip'] ?? ''}',
+      patients: asList(j['patients']).map((x) => '$x').toList(), others: (j['others'] as num?)?.toInt() ?? 0);
 }
 
 class Api {
@@ -800,7 +839,7 @@ class Api {
   }
 
   Future<PatientSummary> patientSummary(String patientId) async =>
-      PatientSummary.fromJson(await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/summary'));
+      PatientSummary.fromJson(await pb.send<Map<String, dynamic>>(patientRoute(patientId, 'summary')));
 
   Future<List<RecordModel>> _checkinRecords(String patientId, int days) async {
     final since = DateTime.now().toUtc().subtract(Duration(days: days)).toIso8601String().replaceFirst('T', ' ');
@@ -831,7 +870,7 @@ class Api {
 
   /// Daily watch values and the patient's own usual range. Dates are YYYY-MM-DD.
   Future<Biometrics> patientBiometrics(String patientId, {String? from, String? to}) async {
-    final res = await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/biometrics', query: {
+    final res = await pb.send<Map<String, dynamic>>(patientRoute(patientId, 'biometrics'), query: {
       'from': ?from,
       'to': ?to,
     });
@@ -988,6 +1027,27 @@ class Api {
       pb.send('/api/steady/patients/$patientId/notes', method: 'POST', body: {'text': text});
 
   /// status: '' (seeing them), 'stable' or 'archived'.
+  /// The patient's ID number as the clinician's screens show it (kind and last four), or null.
+  Future<PatientIdNumber?> idNumber(String patientId) async {
+    final res = await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/id-number');
+    return res['idNumber'] is Map ? PatientIdNumber.fromJson(asMap(res['idNumber'])) : null;
+  }
+
+  /// kind: "sa" (South African ID, checked by the server) or "passport" (passport or other ID).
+  Future<PatientIdNumber?> setIdNumber(String patientId, {required String kind, required String number}) async {
+    final res = await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/id-number',
+        method: 'POST', body: {'kind': kind, 'number': number});
+    return res['idNumber'] is Map ? PatientIdNumber.fromJson(asMap(res['idNumber'])) : null;
+  }
+
+  /// The patient's daily check-in reminder and how often they've checked in lately.
+  Future<PatientReminder> reminder(String patientId) async =>
+      PatientReminder.fromJson(await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/reminder'));
+
+  /// [at]: "HH:MM" in the patient's own time, or empty to switch it off.
+  Future<PatientReminder> setReminder(String patientId, String at) async => PatientReminder.fromJson(
+      await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/reminder', method: 'POST', body: {'at': at}));
+
   Future<void> setCareStatus(String patientId, String status) =>
       pb.send('/api/steady/patients/$patientId/care', method: 'POST', body: {'status': status});
 
@@ -1019,11 +1079,11 @@ class Api {
 
   /// RADR: daily domain scores against the patient's own normal, to improve care (radr_tab.dart).
   Future<Map<String, dynamic>> radr(String patientId, {int days = 56}) =>
-      pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/radr', query: {'days': '$days'});
+      pb.send<Map<String, dynamic>>(patientRoute(patientId, 'radr'), query: {'days': '$days'});
 
   /// One RADR day explained, with the data behind it (default: the latest rated day).
   Future<Map<String, dynamic>> radrExplain(String patientId, {String? day}) =>
-      pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/radr/explain', query: {'day': ?day});
+      pb.send<Map<String, dynamic>>(patientRoute(patientId, 'radr/explain', linked: 'radr-explain'), query: {'day': ?day});
 
   /// Marks a RADR flag on the latest day as reviewed: who and when, with an optional note.
   Future<void> reviewRadr(String patientId, String key, String note) =>
@@ -1047,10 +1107,10 @@ class Api {
   Future<void> deleteQuote(String id) => pb.collection('quotes').delete(id);
 
   /// One patient's whole record (or a date range), for a PDF or Excel export.
+  /// (lock=1: this app locks the file, so the server hands it the record; older apps get no export)
   Future<Map<String, dynamic>> exportPatient(String patientId, {String? from, String? to}) =>
-      confirmed(() => pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/export', query: {'from': ?from, 'to': ?to}));
+      confirmed(() => pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/export', query: {'from': ?from, 'to': ?to, 'lock': '1'}));
 
-  /// All of this clinician's own patients.
   /// The patient's last Heidi-ready export, or null (for offering "since the last export").
   Future<Map<String, dynamic>?> lastHeidiExport(String patientId) async {
     final res = await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/heidi-export');
@@ -1061,7 +1121,9 @@ class Api {
   Future<void> markHeidiExport(String patientId, {required String kind, required String from, required String to}) =>
       pb.send('/api/steady/patients/$patientId/heidi-export', method: 'POST', body: {'kind': kind, 'from': from, 'to': to});
 
-  Future<Map<String, dynamic>> exportAll() => confirmed(() => pb.send<Map<String, dynamic>>('/api/steady/export'));
+  /// All of this clinician's own patients.
+  /// (lock=1: this app locks the file, so the server hands it the record; older apps get no export)
+  Future<Map<String, dynamic>> exportAll() => confirmed(() => pb.send<Map<String, dynamic>>('/api/steady/export', query: {'lock': '1'}));
 
   /// Server and updates (server admins): status from deploy/ctl/steady-ctl.sh.
   Future<Map<String, dynamic>> systemStatus() => pb.send<Map<String, dynamic>>('/api/steady/system');

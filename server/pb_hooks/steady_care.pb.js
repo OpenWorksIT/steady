@@ -32,6 +32,65 @@ routerAdd("POST", "/api/steady/patients/{id}/notes", (e) => {
   return e.json(200, { id: n.id, text: n.getString("text"), by: n.getString("authorName"), at: s.toMs(n, "created") });
 }, $apis.requireAuth());
 
+/* ---------- the patient's ID number (lib/ids.js) ---------- */
+
+// What the clinician's screens show of it: the kind and the last four characters, or null.
+routerAdd("GET", "/api/steady/patients/{id}/id-number", (e) => {
+  const s = require(`${__hooks}/lib/server.js`);
+  s.requireRole(e, "clinician");
+  const p = s.ownPatient($app, e.auth.id, e.request.pathValue("id"));
+  return e.json(200, { idNumber: require(`${__hooks}/lib/ids.js`).brief(p), at: s.toMs(p, "idNumberAt") });
+}, $apis.requireAuth());
+
+// body: { kind: "sa" | "passport", number }. Only the patient's own clinician. The number never
+// goes in the access log, only that it was added or changed.
+routerAdd("POST", "/api/steady/patients/{id}/id-number", (e) => {
+  const s = require(`${__hooks}/lib/server.js`);
+  const ids = require(`${__hooks}/lib/ids.js`);
+  s.requireRole(e, "clinician");
+  const p = s.ownPatient($app, e.auth.id, e.request.pathValue("id"));
+  const b = s.body(e);
+  const c = ids.check(b.kind, b.number);
+  if (!c.ok) throw s.badRequest(c.error);
+  let twin = null;
+  try {
+    twin = $app.findFirstRecordByFilter("users", "role = 'patient' && idNumber = {:v} && idKind = {:k} && id != {:p}", { v: c.value, k: c.kind, p: p.id });
+  } catch (_) { twin = null; }
+  // (which patient isn't said: they may be a colleague's)
+  if (twin) throw new ApiError(409, "Another patient on this server already has that ID number. Check it, or ask your master clinician whether they're the same person.");
+  const had = p.getString("idNumber");
+  p.set("idNumber", c.value);
+  p.set("idKind", c.kind);
+  p.set("idNumberAt", new DateTime());
+  $app.unsafeWithoutHooks().save(p);
+  s.audit($app, e, "patient.id-number", (had ? "changed:" : "added:") + c.kind, p.id);
+  return e.json(200, { idNumber: ids.brief(p) });
+}, $apis.requireAuth());
+
+/* ---------- daily check-in reminders (lib/reminders.js) ---------- */
+
+// Off by default. The time is the patient's own, and the push says only "New notification".
+// GET: the setting and how often they've checked in over the last 14 days.
+routerAdd("GET", "/api/steady/patients/{id}/reminder", (e) => {
+  const s = require(`${__hooks}/lib/server.js`);
+  s.requireRole(e, "clinician");
+  const p = s.ownPatient($app, e.auth.id, e.request.pathValue("id"));
+  return e.json(200, require(`${__hooks}/lib/reminders.js`).view($app, p, s.nowMs()));
+}, $apis.requireAuth());
+
+// body: { at: "HH:MM" } to set it, { at: "" } to switch it off. Only the patient's own clinician.
+routerAdd("POST", "/api/steady/patients/{id}/reminder", (e) => {
+  const s = require(`${__hooks}/lib/server.js`);
+  const R = require(`${__hooks}/lib/reminders.js`);
+  s.requireRole(e, "clinician");
+  const p = s.ownPatient($app, e.auth.id, e.request.pathValue("id"));
+  require(`${__hooks}/lib/links.js`).requireLocalPrimary($app, p);
+  const at = String(s.body(e).at || "");
+  R.set($app, p, at, e.auth.getString("name"), s.nowMs());
+  s.audit($app, e, "patient.reminder", at ? "on " + at : "off", p.id);
+  return e.json(200, R.view($app, p, s.nowMs()));
+}, $apis.requireAuth());
+
 /* ---------- where the patient is in the clinician's work ---------- */
 
 // status: "" (seeing them), "stable" (doing well: bottom of the list, nothing highlighted) or

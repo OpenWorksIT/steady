@@ -103,6 +103,18 @@ function canUpdate(rec) {
   return rec.getBool("serverAdmin") || isMaster(rec) || isSupport(rec);
 }
 
+/** From 1.4 the app locks every export with the patient's ID number (or, for everyone's workbook,
+ *  a password the clinician chooses) and says so with lock=1. An older app can't, so it gets no
+ *  export: the store apps catch up later, and the web app comes with the server. */
+function requireExportLock(e) {
+  var q = e.requestInfo().query || {};
+  if (String(q.lock || "") !== "1") {
+    // (PocketBase passes a code on only as a ValidationError, as with confirm_needed)
+    var why = "Update Steady to export. Every export is now locked, and this copy of the app can't lock it. Exports work in the web app now.";
+    throw new ApiError(409, why, { export: new ValidationError("update-app", why) });
+  }
+}
+
 function requireServerAdmin(e) {
   requireRole(e, ["clinician", "admin", "support"]);
   if (!canUpdate(e.auth)) throw new ForbiddenError("Only the master clinician or OpenWorks support can do this.");
@@ -242,11 +254,55 @@ function audit(app, e, action, target, patientId, strict) {
   }
 }
 
+/** How many patients one nested row lists at most (about 16 characters each). */
+var AUDIT_NEST_MAX = 5000;
+
+/**
+ * One access-log row for a look at several patients at once (the patient list, a list of
+ * notifications, an export of everyone), with the patients nested in it rather than a row per
+ * patient: the report stays readable, and a patient's own access request still finds the row
+ * (the audit routes search the list). One patient: an ordinary row. None: a row without one.
+ * strict as for audit().
+ */
+function auditMany(app, e, action, target, patientIds, strict) {
+  var seen = {};
+  var ids = [];
+  (patientIds || []).forEach(function (id) {
+    id = String(id || "");
+    if (id && !seen[id]) { seen[id] = true; ids.push(id); }
+  });
+  ids.sort();
+  if (ids.length <= 1) return audit(app, e, action, target, ids[0] || "", strict);
+  for (var i = 0; i < ids.length; i += AUDIT_NEST_MAX) {
+    var part = ids.slice(i, i + AUDIT_NEST_MAX);
+    try {
+      var rec = new Record(app.findCollectionByNameOrId("auditlog"));
+      rec.set("actor", e && e.auth ? e.auth.id : "");
+      rec.set("action", action);
+      rec.set("target", core.str((target ? target + " " : "") + "patients:" + part.length, 200));
+      rec.set("patients", part.join(" "));
+      rec.set("ip", e && e.realIP ? e.realIP() : "");
+      app.save(rec);
+    } catch (err) {
+      app.logger().warn("steady: audit write failed", "error", String(err));
+      if (strict) throw new ApiError(500, "Steady couldn't record this access, so nothing was shown. Please try again.");
+    }
+  }
+}
+
+/** The patient ids a row is about: its own patient, or the ones nested in it. */
+function auditPatients(rec) {
+  var one = rec.getString("patient") || rec.getString("patientRef");
+  if (one) return [one];
+  var many = rec.getString("patients");
+  return many ? many.split(" ").filter(function (x) { return x; }) : [];
+}
+
 /**
  * The patient overview shows each patient's latest check-in, flags and scores: a look at each
  * of them. Written once a day per clinician and patient (the overview opens many times a
- * day), before the answer goes out; which ones are already written today is remembered in
- * memory, so a restart costs at most one more row per patient.
+ * day), before the answer goes out, as one row with the patients nested in it; which ones are
+ * already written today is remembered in memory, so a restart costs at most one more row.
  */
 function auditOverview(app, e, patientIds) {
   var day = new Date(nowMs()).toISOString().slice(0, 10);
@@ -263,9 +319,7 @@ function auditOverview(app, e, patientIds) {
   var todo = (patientIds || []).filter(function (id) { return id && !seen[id]; });
   if (!(patientIds || []).length) audit(app, e, "patients.overview", "count:0", "", true);
   if (!todo.length) return;
-  app.runInTransaction(function (tx) {
-    todo.forEach(function (id) { audit(tx, e, "patients.overview", "daily", id, true); });
-  });
+  auditMany(app, e, "patients.overview", "daily", todo, true);
   todo.forEach(function (id) { seen[id] = 1; });
   if (mem) mem.set(key, JSON.stringify({ d: day, ids: seen }));
 }
@@ -669,6 +723,7 @@ module.exports = {
   requireManager: requireManager,
   requireMaster: requireMaster,
   requireServerAdmin: requireServerAdmin,
+  requireExportLock: requireExportLock,
   canUpdate: canUpdate,
   monitorKeyOk: monitorKeyOk,
   fleetKeyOk: fleetKeyOk,
@@ -697,6 +752,8 @@ module.exports = {
   createInvite: createInvite,
   env: env,
   audit: audit,
+  auditMany: auditMany,
+  auditPatients: auditPatients,
   auditOverview: auditOverview,
   ownPatient: ownPatient,
   displayName: displayName,
