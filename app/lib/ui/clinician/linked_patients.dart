@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app_state.dart';
+import '../../export/export_actions.dart';
 import '../../models.dart';
 import '../../services/api.dart';
 import '../../services/sharing.dart';
@@ -391,6 +392,55 @@ class _LinkedPatientScreenState extends State<LinkedPatientScreen> with SingleTi
     await _act('primary-answer', {'to': a.requestId, 'yes': yes}, done: yes ? 'Primary care handed to ${a.who.name}' : 'You stay primary');
   }
 
+  /// Asks to move the patient's Steady to this practice: their practice agrees, then they do.
+  Future<void> _askMove(LinkedPatient l) async {
+    final here = AppScope.of(context).config.practiceName;
+    final from = l.home?.practice ?? widget.patient.practice;
+    final msg = TextEditingController();
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Move $_name\'s Steady to $here?'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('$from agrees first, then $_name on their phone. Their check-ins, answers and watch data then come here, '
+                'and they become your patient. $from keeps what it must in its own records before it removes their Steady '
+                'there. Every step is in both practices\' access logs.',
+                style: TextStyle(color: c.sc.ink2)),
+            const SizedBox(height: 10),
+            TextField(
+              controller: msg,
+              maxLength: 500,
+              maxLines: 3,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'A message with it (optional)', helperText: 'Why, for their practice.'),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Ask')),
+        ],
+      ),
+    );
+    final text = msg.text.trim();
+    msg.dispose();
+    if (go != true || !mounted) return;
+    await guarded(context, () => AppScope.api(context).askMove(_id, text), done: 'Asked');
+    if (mounted) _reload();
+  }
+
+  void _export(String what) {
+    switch (what) {
+      case 'pdf':
+        exportPatientPdf(context, _id);
+      case 'excel':
+        exportExcel(context, patientId: _id);
+      case 'heidi':
+        exportHeidiPdf(context, _id);
+    }
+  }
+
   Future<void> _leave() async {
     final nav = Navigator.of(context);
     final ok = await showDialog<bool>(
@@ -412,10 +462,47 @@ class _LinkedPatientScreenState extends State<LinkedPatientScreen> with SingleTi
     }, done: 'Taken off your list');
   }
 
+  /// Where a move of the patient's Steady to this practice stands, or the way to ask for one.
+  List<Widget> _moveLine(LinkedPatient l, TextStyle? small) {
+    final from = l.home?.practice ?? widget.patient.practice;
+    final here = AppScope.of(context).config.practiceName;
+    final said = switch (l.moveStatus) {
+      'asked' => 'You asked to move their Steady here. Waiting for $from.',
+      'agreed' => '$from agreed to move their Steady here. Waiting for $_name to say yes on their phone.',
+      'ready' || 'copied' => 'Both said yes: their Steady moves here within a few minutes.',
+      _ => null,
+    };
+    return [
+      if (said != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(said, style: small)),
+      if (l.moveError != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(l.moveError!, style: small?.copyWith(color: context.cs.error))),
+      if (said == null)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => _askMove(l),
+            child: Text(l.moveStatus == 'declined' ? 'Ask again to move their Steady to $here' : 'Ask to move their Steady to $here'),
+          ),
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           title: Text(_name),
+          actions: [
+            // a copy for this practice's own record of the patient (read at their practice, logged at both)
+            PopupMenuButton<String>(
+              tooltip: 'Export',
+              icon: const Icon(Icons.download_outlined),
+              onSelected: _export,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'pdf', child: ListTile(leading: Icon(Icons.picture_as_pdf_outlined), title: Text('PDF report'))),
+                PopupMenuItem(value: 'excel', child: ListTile(leading: Icon(Icons.table_chart_outlined), title: Text('Export to Excel'))),
+                PopupMenuItem(value: 'heidi', child: ListTile(leading: Icon(Icons.description_outlined), title: Text('Export for AI note-taking'), subtitle: Text('Text PDF for your AI scribe; only what\'s new'))),
+              ],
+            ),
+          ],
           bottom: TabBar(controller: _tabs, tabs: const [Tab(text: 'Overview'), Tab(text: 'Wearable'), Tab(text: 'RADR')]),
         ),
         body: TabBarView(controller: _tabs, children: [
@@ -461,6 +548,7 @@ class _LinkedPatientScreenState extends State<LinkedPatientScreen> with SingleTi
                             alignment: Alignment.centerLeft,
                             child: TextButton(onPressed: () => _askPrimary(l), child: const Text('Ask to become primary clinician')),
                           ),
+                  ..._moveLine(l, small),
                 ]),
               ),
             ),
@@ -641,6 +729,114 @@ class _HomeSharingCardState extends State<HomeSharingCard> {
     await _do(() => api.takePrimaryBack(widget.patientId), 'Primary care is back here');
   }
 
+  /// The practice here agrees (or not) to move the patient's Steady to the practice that asked.
+  Future<void> _answerMove(HomeMove m, bool yes) async {
+    final api = AppScope.api(context);
+    if (yes) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text('Move ${widget.name}\'s Steady to ${m.to}?'),
+          content: Text('${widget.name} is asked on their phone next; nothing moves until they say yes. Once it has moved, '
+              'you export what belongs in their clinical record and sign that you have, and then it\'s removed from this server.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Agree')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    await guarded(context, () async {
+      await api.answerMove(widget.patientId, yes);
+      if (mounted) setState(() => _links = api.patientLinks(widget.patientId));
+    }, done: yes ? '${widget.name} is asked now' : 'Their Steady stays here');
+  }
+
+  /// After the move: the clinician signs that the practice kept what it must, and the patient's
+  /// Steady is removed from this server.
+  Future<void> _release(HomeMove m) async {
+    final api = AppScope.api(context);
+    final nav = Navigator.of(context);
+    final name = TextEditingController(text: api.myName);
+    var agreed = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          title: const Text('Sign and remove'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(m.release ?? '', style: c.tt.bodyMedium),
+                const SizedBox(height: 10),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: agreed,
+                  onChanged: (v) => set(() => agreed = v == true),
+                  title: const Text('I confirm this, for the practice'),
+                ),
+                TextField(
+                  controller: name,
+                  onChanged: (_) => set(() {}),
+                  decoration: const InputDecoration(labelText: 'Your full name', helperText: 'Your signature'),
+                ),
+                const SizedBox(height: 8),
+                Text('${widget.name}\'s Steady is then removed from this server. The signed statement and the access log stay.',
+                    style: c.tt.bodySmall?.copyWith(color: c.sc.ink2)),
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: agreed && name.text.trim().length >= 3 ? () => Navigator.pop(c, true) : null,
+              child: const Text('Sign and remove'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final signed = name.text.trim();
+    name.dispose();
+    if (ok != true || !mounted) return;
+    await guarded(context, () async {
+      await api.releaseMove(widget.patientId, signed);
+      nav.pop();
+    }, done: 'Signed. ${widget.name}\'s Steady is removed from this server.');
+  }
+
+  Widget _move(HomeMove m, bool canDecide, TextStyle? small) {
+    final said = switch (m.status) {
+      'asked' => '${m.by} asks to move ${widget.name}\'s Steady to ${m.to}.',
+      'agreed' => '${m.practiceBy ?? 'The practice'} agreed to move it to ${m.to}. Waiting for ${widget.name} to say yes on their phone.',
+      'ready' => 'Both said yes: ${widget.name}\'s Steady moves to ${m.to} within a few minutes.',
+      _ => '${widget.name}\'s Steady moved to ${m.to} ${relTime(m.copiedAt)}. Export what belongs in their clinical record, '
+          'then sign to remove it from this server.',
+    };
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Moving to ${m.to}', style: context.tt.titleSmall),
+      const SizedBox(height: 4),
+      Text(said),
+      if (m.status == 'asked' && m.message.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('“${m.message}”', style: small)),
+      if (m.status == 'asked' && canDecide)
+        Wrap(spacing: 8, children: [
+          TextButton(onPressed: () => _answerMove(m, true), child: const Text('Agree')),
+          TextButton(onPressed: () => _answerMove(m, false), child: const Text('Not now')),
+        ]),
+      if (m.status == 'copied') ...[
+        const SizedBox(height: 4),
+        Wrap(spacing: 8, children: [
+          TextButton(onPressed: () => exportPatientPdf(context, widget.patientId), child: const Text('PDF report')),
+          TextButton(onPressed: () => exportExcel(context, patientId: widget.patientId), child: const Text('Excel')),
+          TextButton(onPressed: () => exportHeidiPdf(context, widget.patientId), child: const Text('AI note-taking')),
+          if (canDecide) FilledButton(onPressed: () => _release(m), child: const Text('Sign and remove')),
+        ]),
+      ],
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final api = AppScope.api(context);
@@ -648,7 +844,7 @@ class _HomeSharingCardState extends State<HomeSharingCard> {
       future: _links,
       builder: (context, snap) {
         final h = snap.data;
-        if (h == null || (h.links.isEmpty && h.primaryHere)) return const SizedBox.shrink();
+        if (h == null || (h.links.isEmpty && h.primaryHere && h.move == null)) return const SizedBox.shrink();
         final small = context.tt.bodySmall?.copyWith(color: context.sc.ink2);
         final askedBack = h.links.any((l) => l.primary && l.askedBack);
         return Padding(
@@ -663,9 +859,15 @@ class _HomeSharingCardState extends State<HomeSharingCard> {
                   Expanded(child: Text('Other practices', style: context.tt.titleSmall)),
                 ]),
                 const SizedBox(height: 4),
+                if (h.move?.status != 'copied')
                 Text('Registered here, at ${h.registeredAt}: ${widget.name}\'s Steady stays here. '
                     '${h.primaryHere ? 'Primary care is here.' : '${h.primary} is their primary clinician: only they send things and set the reminder.'}',
                     style: small),
+                if (h.move != null) ...[
+                  const Divider(height: 18),
+                  // the patient's own clinician or a master clinician decides
+                  _move(h.move!, widget.own || api.isMaster, small),
+                ],
                 for (final l in h.links) ...[
                   const Divider(height: 18),
                   Text(l.who.toString(), style: context.tt.bodyMedium),

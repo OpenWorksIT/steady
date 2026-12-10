@@ -29,7 +29,7 @@ function range(q, maxDays, defaultDays) {
  * opts.notes: include the patient's own words.
  * opts.clinical: the clinician's own exports: their notes for the period, whether each flag
  *   was marked as reviewed, the methods used, where things stood just before the period, and
- *   the last Heidi export (for "since the last export").
+ *   the last Heidi export (for "since the last export"; opts.heidiKey: whose, lib/heidi.js).
  */
 function patientRecord(app, p, fromMs, toMs, opts) {
   opts = opts || {};
@@ -153,8 +153,8 @@ function patientRecord(app, p, fromMs, toMs, opts) {
         before[key] = { at: iso(s.toMs(r, "completedAt")), key: key, name: i.rec.getString("name"), total: sc.total === undefined ? null : sc.total, max: sc.max === undefined ? null : sc.max, band: sc.band || "" };
       });
     out.before = { assessments: Object.keys(before).map(function (k) { return before[k]; }) };
-    var heidi = s.readJson(p, "lastHeidiExport");
-    out.lastHeidiExport = heidi && typeof heidi === "object" ? heidi : null;
+    // this clinician's own "since the last export" (opts.heidiKey: lib/heidi.js)
+    out.lastHeidiExport = require(__hooks + "/lib/heidi.js").get(p, opts.heidiKey || p.getString("clinician"));
     var dist = require(__hooks + "/lib/dist.js").appInfo(s.publicDir());
     out.methods = {
       radr: require(__hooks + "/lib/radr.js").VERSION,

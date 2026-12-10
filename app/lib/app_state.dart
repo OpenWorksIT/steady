@@ -10,6 +10,7 @@ import 'content/privacy_notice.dart';
 import 'models.dart';
 import 'services/api.dart';
 import 'services/push.dart';
+import 'services/sharing.dart';
 import 'ui/community/community_frame.dart' show forgetCommunity;
 
 /// App-wide state: the API client, server configuration and who is signed in.
@@ -21,6 +22,10 @@ class AppState extends ChangeNotifier {
 
   /// An invite code the app was opened with, waiting for the join screen.
   String? pendingInvite;
+
+  /// A patient's app arriving at their new practice's server (their Steady moved there): the
+  /// one-time code it signs in with, waiting for them to choose a password.
+  String? pendingMove;
   String _privacyAckAt = '';
   final _storage = kSecureStorage;
   AppState(this.api);
@@ -33,6 +38,9 @@ class AppState extends ChangeNotifier {
     if (kIsWeb) {
       final code = Uri.base.queryParameters['invite'];
       if (code != null && code.trim().isNotEmpty) pendingInvite = code.trim();
+      // the web app opened from the old practice's, after a patient's Steady moved here
+      final move = Uri.base.queryParameters['move'];
+      if (move != null && RegExp(r'^[A-Za-z0-9]{24,64}$').hasMatch(move.trim())) pendingMove = move.trim();
     }
     try {
       final v = await _storage.read(key: _privacyKey);
@@ -62,6 +70,35 @@ class AppState extends ChangeNotifier {
   }
 
   bool get signedIn => api.signedIn;
+
+  /// This patient's Steady moved to another practice: the app shows where, and follows it.
+  bool get movedAway => isPatient && api.movedTo.isNotEmpty;
+
+  /// Leaves this server (as signing out does) for the patient's new practice's server, where the
+  /// app signs in with [code] once they've chosen a password there.
+  Future<void> followMove(String url, String code) async {
+    try {
+      await api.forgetThisDevice();
+    } catch (_) {}
+    try {
+      await PushService.instance.disable();
+    } catch (_) {}
+    await api.endSessionsOnServer();
+    await api.forgetPatientCopies();
+    api.signOut();
+    await api.setServer(url);
+    pendingMove = code;
+    await start();
+  }
+
+  /// At the new server: signs in with the code and the password the patient chose.
+  Future<void> claimMove(String password) async {
+    final code = pendingMove;
+    if (code == null) return;
+    await api.claimMove(code, password);
+    pendingMove = null;
+    await signedInNow();
+  }
   bool get isClinician => api.role == 'clinician';
   bool get isPatient => api.role == 'patient';
 

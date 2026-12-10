@@ -141,7 +141,8 @@ pw.Widget _cover(ExportBundle bundle, ExportPatient p, String range, pw.MemoryIm
           child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
             pw.Text(bundle.practice.toUpperCase(), style: pw.TextStyle(fontSize: 11, color: _white, fontWeight: pw.FontWeight.bold, letterSpacing: 1.2)),
             pw.SizedBox(height: 2),
-            pw.Text('Steady · between-session record', style: const pw.TextStyle(fontSize: 9, color: PdfColor.fromInt(0xFFD6E3EB))),
+            pw.Text(bundle.heldAt.isEmpty ? 'Steady · between-session record' : 'Steady · between-session record, kept at ${bundle.heldAt}',
+                style: const pw.TextStyle(fontSize: 9, color: PdfColor.fromInt(0xFFD6E3EB))),
           ]),
         ),
         pw.Container(

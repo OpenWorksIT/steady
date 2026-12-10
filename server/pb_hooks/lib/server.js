@@ -49,10 +49,16 @@ function requireSignedIn(e) {
 }
 
 /** wanted: a role, or a list of roles. */
-function requireRole(e, wanted) {
+function requireRole(e, wanted, opts) {
   var list = Array.isArray(wanted) ? wanted : [wanted];
   if (!e.auth || e.auth.isSuperuser() || list.indexOf(role(e)) < 0) throw new ForbiddenError("This action is only available to " + list.join(" or ") + "s.");
   requireSignedIn(e);
+  // a patient whose Steady moved to another practice carries on there (lib/moves.js); here they
+  // can only find out where (opts.moved)
+  if (role(e) === "patient" && e.auth.getString("movedTo") && !(opts && opts.moved)) {
+    var why = "Your Steady has moved to " + e.auth.getString("movedTo") + ". Open Steady to carry on there.";
+    throw new ApiError(410, why, { move: new ValidationError("moved", why) });
+  }
 }
 
 /** Clinicians, the practice admin and OpenWorks support. */
@@ -685,6 +691,9 @@ function summaryOf(app, patient, tzOffset, now, cks, asg, older, recent, names, 
     joinedAt: toMs(patient, "created"),
     // the patient asked for their account to be deleted (lib/deletion.js)
     deletionRequestedAt: toMs(patient, "deletionRequestedAt"),
+    // their Steady moved to another practice (to sign off and remove here), or came from one (lib/moves.js)
+    movedTo: patient.getString("movedTo") || null,
+    movedFrom: patient.getString("movedFrom") || null,
     // may the practice contact them about what they share in Steady: "yes", "no", "" (not asked yet)
     contact: { answer: patient.getString("contactConsent"), at: toMs(patient, "contactConsentAt") },
     active: patient.getBool("active"),

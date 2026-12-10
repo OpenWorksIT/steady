@@ -1010,8 +1010,11 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
                        (f"/api/steady/people/{a}/reset-password", {}), (f"/api/steady/patients/{a}/share", {"clinician": d2, "shared": True})):
         s, r = call("POST", path, doc2, body)
         check(H, f"sharing is read only: {path.split('/')[-1]} is refused", s in (403, 404), r)
-    s, r = call("GET", f"/api/steady/patients/{a}/export", doc2)
-    check(H, "only the patient's own clinician can export their record", s == 404, r)
+    # 1.5: anyone who can see a patient exports them; only their own clinician adds the ID number
+    s, r = call("GET", f"/api/steady/patients/{a}/export", doc2, query={"lock": "1"})
+    check(H, "a colleague a patient is shared with may export them, once their own clinician adds the ID number", s == 409 and "own clinician" in json.dumps(r), r)
+    s, r = call("POST", f"/api/steady/patients/{a}/id-number", doc2, {"kind": "passport", "number": "X1234567"})
+    check(H, "a colleague can't add or change the ID number", s == 404, r)
     s, r = call("GET", f"/api/steady/patients/{b}/summary", doc2)
     check(H, "sharing one patient shares nothing else", s == 404, r)
     s, ct = call("GET", "/api/steady/me/care-team", patA)
@@ -1092,7 +1095,7 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
     N = "between practices"
     fake = {"from": "elsewhere", "to": "here", "time": int(time.time() * 1000), "nonce": "abcdefghijklmnop1234",
             "payload": json.dumps({"kind": "sa", "number": sa_id, "requestId": "a" * 24, "clinician": {"id": "x1", "name": "Dr Nobody"}}), "sig": "0" * 64}
-    for route in ("link-request", "sync", "patient", "act"):
+    for route in ("link-request", "sync", "patient", "act", "move-export", "move-done"):
         s, r = call("POST", f"/api/steady/peer/{route}", None, {})
         s2, r2 = call("POST", f"/api/steady/peer/{route}", None, fake)
         check(N, f"/api/steady/peer/{route} answers an unsigned or forged call with a plain 404", s == 404 and s2 == 404 and sa_id not in json.dumps(r2), [s, s2])
@@ -1118,6 +1121,22 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
     s, r = call("PATCH", f"/api/collections/users/records/{a}", patA, {"primaryPeer": "elsewhere", "primaryLink": "x"})
     s2, me = call("GET", f"/api/collections/users/records/{a}", su)
     check(N, "a patient can't set who their primary clinician is through the REST API", s in (200, 400, 403, 404) and s2 == 200 and not me.get("primaryPeer") and not me.get("primaryLink"), [s, s2])
+    # 1.5: moving a patient's Steady (lib/moves.js): only through the practice and the patient
+    s, r = call("GET", "/api/steady/me/move", patA)
+    check(N, "a patient sees no move until one is asked for and their practice agrees", s == 200 and r.get("move") is None, r)
+    s, r = call("POST", "/api/steady/me/move", patA, {"move": "nosuchmove00000", "answer": "yes"})
+    check(N, "a patient can't answer a move that isn't waiting for them", s == 400, r)
+    s, r = call("POST", f"/api/steady/patients/{a}/move", doc2, {"action": "answer", "yes": True})
+    check(N, "another clinician can't answer for a patient's move", s == 404, r)
+    s, r = call("POST", f"/api/steady/patients/{a}/move", doc1, {"action": "release", "name": "Dr One", "agree": True})
+    check(N, "nothing is released while nothing has moved", s == 400, r)
+    s, r = call("POST", "/api/steady/move/claim", None, {"code": "A" * 32, "password": "a long enough password"})
+    check(N, "a made-up move code signs nobody in", s == 400 and "token" not in r, r)
+    s, r = call("GET", "/api/collections/patientmoves/records", doc1)
+    check(N, "patientmoves isn't open through the REST API", s in (403, 404), r)
+    s, r = call("PATCH", f"/api/collections/users/records/{a}", patA, {"movedTo": "Elsewhere", "moveCode": "x"})
+    s2, me = call("GET", f"/api/collections/users/records/{a}", su)
+    check(N, "a patient can't mark themselves moved through the REST API", s2 == 200 and not me.get("movedTo") and not me.get("moveCode"), [s, s2])
 
     # ---- a patient deleting their account (asked in the app, done by the practice)
     X = "account deletion"

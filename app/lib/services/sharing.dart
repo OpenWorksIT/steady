@@ -74,6 +74,10 @@ class LinkedPatient {
 
   /// While this clinician is primary: requests waiting for their answer.
   final List<PrimaryAsk> waitingForYou;
+
+  /// This clinician asked to move the patient's Steady here: asked, agreed, ready, copied,
+  /// declined or moved; and what's holding it up, if anything.
+  final String? moveStatus, moveError;
   const LinkedPatient({
     required this.id,
     required this.status,
@@ -90,6 +94,8 @@ class LinkedPatient {
     this.others = const [],
     this.askedPrimary = false,
     this.waitingForYou = const [],
+    this.moveStatus,
+    this.moveError,
   });
 
   factory LinkedPatient.fromJson(Map<String, dynamic> j) {
@@ -110,6 +116,8 @@ class LinkedPatient {
       others: asList(j['others']).map((x) => LinkedPerson.fromJson(asMap(x))).toList(),
       askedPrimary: j['asksPrimary'] is Map,
       waitingForYou: asList(j['waitingForYou']).map((x) => PrimaryAsk.fromJson(asMap(x))).toList(),
+      moveStatus: j['move'] is Map ? '${asMap(j['move'])['status'] ?? ''}' : null,
+      moveError: j['move'] is Map && asMap(j['move'])['error'] != null ? '${asMap(j['move'])['error']}' : null,
     );
   }
 
@@ -125,12 +133,61 @@ class HomeLinks {
   final bool primaryHere;
   final LinkedPerson primary;
   final List<HomeLink> links;
-  const HomeLinks(this.registeredAt, this.primaryHere, this.primary, this.links);
+
+  /// A move to another practice, asked for or under way, or null.
+  final HomeMove? move;
+  const HomeLinks(this.registeredAt, this.primaryHere, this.primary, this.links, {this.move});
   factory HomeLinks.fromJson(Map<String, dynamic> j) {
     final p = asMap(j['primary']);
     return HomeLinks('${asMap(j['registeredAt'])['practice'] ?? ''}', p['here'] == true, LinkedPerson.fromJson(p),
-        asList(j['links']).map((x) => HomeLink.fromJson(asMap(x))).toList());
+        asList(j['links']).map((x) => HomeLink.fromJson(asMap(x))).toList(),
+        move: j['move'] is Map ? HomeMove.fromJson(asMap(j['move'])) : null);
   }
+}
+
+/// Moving the patient's Steady to another practice, as their practice here sees it.
+class HomeMove {
+  final String id;
+
+  /// asked (for this practice to answer), agreed (the patient is asked), ready (copying),
+  /// copied (moved: export, then sign to remove it here).
+  final String status;
+  final String to, by, message;
+  final String? practiceBy;
+  final DateTime? askedAt, copiedAt;
+
+  /// Once copied: the statement the releasing clinician signs.
+  final String? release;
+  const HomeMove(this.id, this.status, this.to, this.by, this.message, this.practiceBy, this.askedAt, this.copiedAt, this.release);
+  factory HomeMove.fromJson(Map<String, dynamic> j) => HomeMove(
+        '${j['id'] ?? ''}',
+        '${j['status'] ?? ''}',
+        '${j['to'] ?? ''}',
+        '${j['by'] ?? ''}',
+        '${j['message'] ?? ''}',
+        j['practiceBy'] == null ? null : '${j['practiceBy']}',
+        fromMs(j['askedAt']),
+        fromMs(j['copiedAt']),
+        j['release'] == null ? null : '${j['release']}',
+      );
+}
+
+/// Moving their Steady, as the patient sees it: a question (asked), under way (moving), or
+/// done (moved: the new practice's address, and the one-time code their app signs in with).
+class PatientMove {
+  final String id, status, to, clinician, message, url, code;
+  const PatientMove(this.id, this.status, this.to, this.clinician, this.message, this.url, this.code);
+  factory PatientMove.fromJson(Map<String, dynamic> j) => PatientMove('${j['id'] ?? ''}', '${j['status'] ?? ''}', '${j['to'] ?? ''}',
+      '${j['clinician'] ?? ''}', '${j['message'] ?? ''}', '${j['url'] ?? ''}', '${j['code'] ?? ''}');
+}
+
+/// A patient whose Steady moved away: the statement the practice signed before it was removed.
+class ReleasedMove {
+  final String patient, to, askedBy, agreedBy, signedBy, statement;
+  final DateTime? at;
+  const ReleasedMove(this.patient, this.to, this.askedBy, this.agreedBy, this.signedBy, this.statement, this.at);
+  factory ReleasedMove.fromJson(Map<String, dynamic> j) => ReleasedMove('${j['patient'] ?? ''}', '${j['to'] ?? ''}', '${j['askedBy'] ?? ''}',
+      '${j['agreedBy'] ?? ''}', '${j['signedBy'] ?? ''}', '${j['statement'] ?? ''}', fromMs(j['at']));
 }
 
 class HomeLink {
@@ -165,11 +222,13 @@ class MySharing {
 
   /// Whether the patient's practice is in Steady's network (none is until OpenWorks connects it).
   final bool network;
-  const MySharing(this.asks, this.links, this.registeredAt, this.primary, {this.network = false});
+  /// Moving their Steady to another practice: a question for them, under way, or done.
+  final PatientMove? move;
+  const MySharing(this.asks, this.links, this.registeredAt, this.primary, {this.network = false, this.move});
 
   /// Settings offers the page only where it means something: a server in the network, or
   /// anyone still asked or seen from elsewhere (say, after their practice left the network).
-  bool get worthShowing => network || asks.isNotEmpty || links.isNotEmpty;
+  bool get worthShowing => network || asks.isNotEmpty || links.isNotEmpty || move != null;
   factory MySharing.fromJson(Map<String, dynamic> j) {
     ({String id, LinkedPerson who, DateTime? at, bool primary}) one(Object? raw) {
       final x = asMap(raw);
@@ -183,7 +242,8 @@ class MySharing {
 
     return MySharing(asList(j['asks']).map(one).toList(), asList(j['links']).map(one).toList(), '${j['registeredAt'] ?? ''}',
         LinkedPerson.fromJson(asMap(j['primary'])),
-        network: j['network'] == true);
+        network: j['network'] == true,
+        move: j['move'] is Map ? PatientMove.fromJson(asMap(j['move'])) : null);
   }
 }
 
@@ -271,4 +331,42 @@ extension SharingApi on Api {
   /// [answer]: yes, no or stop.
   Future<MySharing> answerSharing(String linkId, String answer) async => MySharing.fromJson(
       await pb.send<Map<String, dynamic>>('/api/steady/me/sharing', method: 'POST', body: {'link': linkId, 'answer': answer}));
+
+  /* ---------- moving a patient's Steady to another practice ---------- */
+
+  /// A clinician here asks to move a patient they see at another practice to this one.
+  Future<void> askMove(String patientId, String message) => linkedAct(patientId, 'move-request', {'message': message});
+
+  /// The patient's own clinician (or a master clinician) answers a move another practice asked for.
+  Future<HomeMove?> answerMove(String patientId, bool yes) async {
+    final res = await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/move', method: 'POST', body: {'action': 'answer', 'yes': yes});
+    return res['move'] is Map ? HomeMove.fromJson(asMap(res['move'])) : null;
+  }
+
+  /// After the move: signs that the practice exported what it must keep; the patient's Steady is
+  /// then removed from this server. Asks the clinician to confirm it's them first.
+  Future<void> releaseMove(String patientId, String fullName) => confirmed(() =>
+      pb.send('/api/steady/patients/$patientId/move', method: 'POST', body: {'action': 'release', 'name': fullName, 'agree': true}));
+
+  /// The signed statements of patients whose Steady moved away (master clinicians, the practice admin).
+  Future<List<ReleasedMove>> releasedMoves() async =>
+      asList((await pb.send<Map<String, dynamic>>('/api/steady/moves/released'))['moves']).map((x) => ReleasedMove.fromJson(asMap(x))).toList();
+
+  /// The patient: a move to answer, under way, or where their Steady went.
+  Future<PatientMove?> myMove() async {
+    final res = await pb.send<Map<String, dynamic>>('/api/steady/me/move');
+    return res['move'] is Map ? PatientMove.fromJson(asMap(res['move'])) : null;
+  }
+
+  Future<PatientMove?> answerMyMove(String moveId, bool yes) async {
+    final res = await pb.send<Map<String, dynamic>>('/api/steady/me/move', method: 'POST', body: {'move': moveId, 'answer': yes ? 'yes' : 'no'});
+    return res['move'] is Map && asMap(res['move']).isNotEmpty ? PatientMove.fromJson(asMap(res['move'])) : null;
+  }
+
+  /// On the new practice's server: signs in with the one-time code from the old one, and a
+  /// password the patient chooses there.
+  Future<void> claimMove(String code, String password) async {
+    final res = await pb.send<Map<String, dynamic>>('/api/steady/move/claim', method: 'POST', body: {'code': code, 'password': password});
+    pb.authStore.save('${res['token']}', RecordModel.fromJson(asMap(res['record'])));
+  }
 }

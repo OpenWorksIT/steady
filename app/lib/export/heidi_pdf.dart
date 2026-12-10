@@ -109,7 +109,7 @@ Future<Uint8List> buildHeidiPdf(ExportBundle bundle, ExportPatient p, {required 
       _meta([
         ('Patient', p.name),
         ('Period', '${from == null ? '' : _day(from)} to ${to == null ? '' : _day(to)} ($days day${days == 1 ? '' : 's'})'),
-        ('Exported', '${_day(bundle.generatedAt)} at ${_time(bundle.generatedAt)}, by ${bundle.clinician}, from Steady (${bundle.practice}), format $kHeidiFormat'),
+        ('Exported', '${_day(bundle.generatedAt)} at ${_time(bundle.generatedAt)}, by ${bundle.clinician}, from Steady (${bundle.source}), format $kHeidiFormat'),
         ('Contains', [
           '${p.checkins.length} daily check-in${p.checkins.length == 1 ? '' : 's'}',
           '${p.assessments.length} questionnaire result${p.assessments.length == 1 ? '' : 's'}',
