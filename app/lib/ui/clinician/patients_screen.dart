@@ -41,9 +41,14 @@ class _PatientsScreenState extends State<PatientsScreen> with BusReload {
     listenToBus();
   }
 
+  /// Whether this practice's server is in Steady's network: until it is, there's no asking
+  /// another practice for a patient, so no button for it.
+  final _network = ValueNotifier<bool>(false);
+
   @override
   void dispose() {
     stopListening();
+    _network.dispose();
     super.dispose();
   }
 
@@ -96,6 +101,7 @@ class _PatientsScreenState extends State<PatientsScreen> with BusReload {
 
     final r = await Future.wait<Object>([api.overview(), linked()]);
     final l = r[1] as ({bool on, List<LinkedPatient> patients});
+    if (mounted) _network.value = l.on;
     return _Lists(r[0] as List<PatientSummary>, l.patients, l.on);
   }
 
@@ -105,10 +111,15 @@ class _PatientsScreenState extends State<PatientsScreen> with BusReload {
       appBar: AppBar(
         title: const BrandedTitle(Text('Patients')),
         actions: [
-          IconButton(
-            tooltip: 'A patient from another practice',
-            icon: const Icon(Icons.person_search_outlined),
-            onPressed: () => addFromAnotherPractice(context, onAdded: reloadNow),
+          ValueListenableBuilder<bool>(
+            valueListenable: _network,
+            builder: (context, on, _) => on
+                ? IconButton(
+                    tooltip: 'A patient from another practice',
+                    icon: const Icon(Icons.person_search_outlined),
+                    onPressed: () => addFromAnotherPractice(context, onAdded: reloadNow),
+                  )
+                : const SizedBox.shrink(),
           ),
           PopupMenuButton<String>(
             tooltip: 'Export',

@@ -41,7 +41,7 @@ else gets a plain 404, as if the route wasn't there.
 
 ### Asking
 
-On the patient list, the search button (A patient from another practice): choose the practice,
+On the patient list, the search button (A patient from another practice, shown only on a server in the network): choose the practice,
 South African ID or passport, and type the number. The patient's own practice
 (`lib/links.js`, `receiveRequest`) looks for an active patient with exactly that number.
 

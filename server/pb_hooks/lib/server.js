@@ -103,6 +103,16 @@ function canUpdate(rec) {
   return rec.getBool("serverAdmin") || isMaster(rec) || isSupport(rec);
 }
 
+/** From 1.4 the app locks every export with the patient's ID number (or, for everyone's workbook,
+ *  a password the clinician chooses) and says so with lock=1. An older app can't, so it gets no
+ *  export: the store apps catch up later, and the web app comes with the server. */
+function requireExportLock(e) {
+  var q = e.requestInfo().query || {};
+  if (String(q.lock || "") !== "1") {
+    throw new ApiError(409, "Update Steady to export. Every export is now locked, and this copy of the app can't lock it. Exports work in the web app now.", { code: "update-app" });
+  }
+}
+
 function requireServerAdmin(e) {
   requireRole(e, ["clinician", "admin", "support"]);
   if (!canUpdate(e.auth)) throw new ForbiddenError("Only the master clinician or OpenWorks support can do this.");
@@ -711,6 +721,7 @@ module.exports = {
   requireManager: requireManager,
   requireMaster: requireMaster,
   requireServerAdmin: requireServerAdmin,
+  requireExportLock: requireExportLock,
   canUpdate: canUpdate,
   monitorKeyOk: monitorKeyOk,
   fleetKeyOk: fleetKeyOk,
