@@ -104,14 +104,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ],
             if (state.isPatient) const _CareTeam(),
-            if (state.isPatient)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.hub_outlined),
-                title: const Text('Who can see your Steady'),
-                subtitle: const Text('Clinicians at other practices, only if you say yes'),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SharingScreen())),
-              ),
+            if (state.isPatient) const SharingSettingsTile(),
             if (state.isPatient && state.config.contactAsk) const _ContactSwitch(),
             if (state.isPatient) const _DailyWordsSwitch(),
             if (state.isClinician) ...[

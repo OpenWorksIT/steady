@@ -80,6 +80,16 @@ void main() {
     expect(s.asks.single.who.toString(), 'Dr Z (Practice D)');
     expect(s.links.single.primary, isTrue);
     expect(s.primary.name, 'Dr X');
+    expect(s.network, isFalse);
+    expect(s.worthShowing, isTrue, reason: 'someone asks, so the page is offered');
+  });
+
+  test('Settings offers the page only in the network, or while someone asks or sees', () {
+    final none = MySharing.fromJson({'asks': [], 'links': [], 'registeredAt': 'Practice B', 'primary': {}});
+    expect(none.worthShowing, isFalse);
+    final on = MySharing.fromJson({'asks': [], 'links': [], 'registeredAt': 'Practice B', 'primary': {}, 'network': true});
+    expect(on.network, isTrue);
+    expect(on.worthShowing, isTrue);
   });
 
   test('a home row says who else sees the patient', () {

@@ -754,23 +754,23 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
 
         # confirm it's you
         C = "confirm it's you"
-        s, r = call("GET", "/api/steady/export", web, confirm=False, headers={"X-Steady-Device": laptop["key"]})
+        s, r = call("GET", "/api/steady/export", web, query={"lock": "1"}, confirm=False, headers={"X-Steady-Device": laptop["key"]})
         check(C, "an export needs a fresh confirmation", s == 403 and "confirm_needed" in json.dumps(r), r)
         s, r = call("POST", "/api/steady/me/confirm", web, {"device": laptop})
         check(C, "a browser can't confirm with its device key alone", s == 400, r)
         s, r = call("POST", "/api/steady/me/confirm", web, {"device": S5.device})
         check(C, "a phone confirms with its own key (after its screen lock)", s == 200 and r.get("how") == "device", r)
-        s, r = call("GET", "/api/steady/export", web, confirm=False, headers={"X-Steady-Device": laptop["key"]})
+        s, r = call("GET", "/api/steady/export", web, query={"lock": "1"}, confirm=False, headers={"X-Steady-Device": laptop["key"]})
         check(C, "confirming on the phone doesn't count for the browser", s == 403 and "confirm_needed" in json.dumps(r), r)
         s, r = call("POST", "/api/steady/me/confirm", S2.token, {"device": S5.device})
         check(C, "one person's device doesn't confirm for another", s == 400, r)
-        s, r = call("GET", "/api/steady/export", S2.token, confirm=False)
+        s, r = call("GET", "/api/steady/export", S2.token, query={"lock": "1"}, confirm=False)
         check(C, "confirming is per person", s == 403, r)
         s, r = call("POST", "/api/steady/me/confirm", web, {"code": "000000"}, headers={"X-Steady-Device": laptop["key"]})
         check(C, "a wrong authenticator code doesn't confirm", s == 400, r)
         s, r = call("POST", "/api/steady/me/confirm", web, {"code": fresh_code()}, headers={"X-Steady-Device": laptop["key"]})
         check(C, "the authenticator code confirms on the web", s == 200 and r.get("how") == "code", r)
-        s, r = call("GET", "/api/steady/export", web, confirm=False, headers={"X-Steady-Device": laptop["key"]})
+        s, r = call("GET", "/api/steady/export", web, query={"lock": "1"}, confirm=False, headers={"X-Steady-Device": laptop["key"]})
         check(C, "after confirming, the export works", s == 200, r)
         S6 = staff(su, f"m6-{tag}@sec.test", "Dr Six", master=True)
         s, r = call("GET", "/api/steady/me/devices", S6.token)
@@ -778,7 +778,7 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
         for path, method, body in ((f"/api/steady/people/{S3.id}/reset-password", "POST", {}),
                                    (f"/api/steady/admin/people/{S3.id}/active", "POST", {"active": False}),
                                    ("/api/steady/admin/people", "POST", {"role": "admin", "name": "X", "email": f"x-{tag}@sec.test"}),
-                                   ("/api/steady/audit", "GET", None), ("/api/steady/export", "GET", None),
+                                   ("/api/steady/audit", "GET", None), ("/api/steady/export?lock=1", "GET", None),
                                    (f"/api/steady/me/devices/{six_phone}/remove", "POST", {})):
             s, r = call(method, path, S6.token, body, confirm=False)
             check(C, f"{method} {path.replace(S3.id, '<id>').replace(six_phone, '<id>')} asks the master clinician to confirm first", s == 403 and "confirm_needed" in json.dumps(r), r)
@@ -1052,7 +1052,11 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
     # ---- ID numbers: each export opens with one, so none without it
     E = "exports"
     s, r = call("GET", f"/api/steady/patients/{a}/export", doc1)
-    check(E, "no export before the patient's ID number is on file", s == 409, r)
+    check(E, "an app that can't lock the file gets no export", s == 409 and "update-app" in json.dumps(r), r)
+    s, r = call("GET", "/api/steady/export", doc1)
+    check(E, "nor everyone's workbook", s == 409 and "update-app" in json.dumps(r), r)
+    s, r = call("GET", f"/api/steady/patients/{a}/export", doc1, query={"lock": "1"})
+    check(E, "no export before the patient's ID number is on file", s == 409 and "id-number-needed" in json.dumps(r), r)
     sa_id = random_sa_id()
     s, r = call("POST", f"/api/steady/patients/{a}/id-number", doc2, {"kind": "sa", "number": sa_id})
     check(E, "another clinician can't set a patient's ID number", s == 404, r)
@@ -1070,13 +1074,13 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
     check(E, "the REST API never sends it, not even to the patient", sa_id not in json.dumps(r) and "idNumber" not in r, r)
     s, logs = call("GET", "/api/collections/auditlog/records", su, query={"filter": f"action='patient.id-number' && patient='{a}'", "perPage": 10})
     check(E, "the access log says it was added, never the number", items(logs) and all(sa_id not in json.dumps(i) for i in items(logs)), items(logs))
-    s, ex = call("GET", f"/api/steady/patients/{a}/export", doc1)
+    s, ex = call("GET", f"/api/steady/patients/{a}/export", doc1, query={"lock": "1"})
     check(E, "the export carries the file's password apart from the record", s == 200 and (ex.get("lock") or {}).get("value") == sa_id
           and sa_id not in json.dumps(ex.get("patients")), ex.get("lock"))
     rec = (ex.get("patients") or [{}])[0]
     check(E, "the clinician exports a patient's record", s == 200 and len(rec.get("checkins", [])) >= 2 and rec.get("patient", {}).get("id") == a, list(ex))
     check(E, "the export carries questionnaire answers and the questions", any(x.get("answers") for x in rec.get("assessments", [])) and "phq9" in rec.get("instruments", {}), rec.get("assessments"))
-    s, allx = call("GET", "/api/steady/export", doc1)
+    s, allx = call("GET", "/api/steady/export", doc1, query={"lock": "1"})
     ids = {p["patient"]["id"] for p in allx.get("patients", [])}
     check(E, "the full export has the clinician's own patients only", s == 200 and a in ids and c not in ids and g not in ids, sorted(ids))
     s, r = call("GET", f"/api/steady/patients/{a}/export", patA)

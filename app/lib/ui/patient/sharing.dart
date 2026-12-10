@@ -96,6 +96,29 @@ class _SharingAsksCardState extends State<SharingAsksCard> {
 }
 
 /// Settings: who sees the patient's Steady at other practices, with a way to stop each.
+/// Settings: "Who can see your Steady", only where the practice's server is in Steady's network
+/// or someone elsewhere still asks or sees it. Loads quietly; nothing shows until it knows.
+class SharingSettingsTile extends StatelessWidget {
+  const SharingSettingsTile({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<MySharing>(
+      future: AppScope.api(context).mySharing(),
+      builder: (context, snap) {
+        if (snap.data?.worthShowing != true) return const SizedBox.shrink();
+        return ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.hub_outlined),
+          title: const Text('Who can see your Steady'),
+          subtitle: const Text('Clinicians at other practices, only if you say yes'),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SharingScreen())),
+        );
+      },
+    );
+  }
+}
+
 class SharingScreen extends StatefulWidget {
   const SharingScreen({super.key});
   @override

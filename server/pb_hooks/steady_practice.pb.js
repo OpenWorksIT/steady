@@ -664,9 +664,11 @@ routerAdd("GET", "/api/steady/patients/{id}/export", (e) => {
   const r = require(`${__hooks}/lib/records.js`);
   s.requireRole(e, "clinician");
   const p = s.ownPatient($app, e.auth.id, e.request.pathValue("id"));
+  s.requireExportLock(e);
   // every file opens with the patient's ID number (or, for AI note-taking, needs it on file)
   if (!p.getString("idNumber")) {
-    throw new ApiError(409, "Add " + s.displayName(p) + "'s ID number first (Patient settings > ID number): every export opens with it.", { code: "id-number-needed" });
+    const why = "Add " + s.displayName(p) + "'s ID number first (Patient settings > ID number): every export opens with it.";
+    throw new ApiError(409, why, { export: new ValidationError("id-number-needed", why) });
   }
   require(`${__hooks}/lib/devices.js`).requireConfirmed(e, "an export");
   const q = e.requestInfo().query || {};
@@ -719,6 +721,7 @@ routerAdd("GET", "/api/steady/export", (e) => {
   const s = require(`${__hooks}/lib/server.js`);
   const r = require(`${__hooks}/lib/records.js`);
   s.requireRole(e, "clinician");
+  s.requireExportLock(e);
   require(`${__hooks}/lib/devices.js`).requireConfirmed(e, "an export");
   // (inside the handler: PocketBase runs handlers apart from the file's top-level constants)
   const EXPORT_MAX = 500;
