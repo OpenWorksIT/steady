@@ -572,7 +572,9 @@ function patientView(app, p) {
     asks: mine.filter(function (l) { return l.getString("status") === "asked"; }).map(one),
     links: mine.filter(function (l) { return l.getString("status") === "granted"; }).map(one),
     registeredAt: selfName(app),
-    primary: { name: pr.name, practice: pr.practice }
+    primary: { name: pr.name, practice: pr.practice },
+    // whether this server is in Steady's network: until it is, the app doesn't offer the page
+    network: !!N.config(app)
   };
 }
 

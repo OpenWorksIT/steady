@@ -3514,6 +3514,7 @@ test("network: a clinician elsewhere finds a patient only by exact ID number, se
   assert.equal(mine.data.asks[0].clinician, "Dr X");
   assert.equal(mine.data.asks[0].practice, "Practice A");
   assert.equal(mine.data.registeredAt, "Practice B");
+  assert.equal(mine.data.network, true);
   // nobody else answers for them
   assert.equal(b.call("POST", "/api/steady/me/sharing", { auth: doc, body: { link: link.id, answer: "yes" } }).status, 403);
   const yes = b.call("POST", "/api/steady/me/sharing", { auth: pat, body: { link: link.id, answer: "yes" } });

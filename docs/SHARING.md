@@ -57,7 +57,8 @@ South African ID or passport, and type the number. The patient's own practice
 The question is on the patient's home screen and in Settings > Who can see your Steady. Yes asks
 them to confirm what the other clinician will see. No ends the request. Stop, at any time, ends
 the clinician's access at once; if that clinician was primary, primary care goes back to the
-patient's own practice.
+patient's own practice. Settings shows that page only on a server in the network, or while someone
+elsewhere still asks or sees (`network` in `/me/sharing`).
 
 ### What the other practice sees
 
