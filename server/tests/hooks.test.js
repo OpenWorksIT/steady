@@ -345,6 +345,7 @@ function makeRuntime(opts = {}) {
   run(path.join(HOOKS, "steady_operator.pb.js"));
   run(path.join(HOOKS, "steady_community.pb.js"));
   run(path.join(HOOKS, "steady_network.pb.js"));
+  run(path.join(HOOKS, "steady_meds.pb.js"));
 
   function call(method, p, { auth = null, body = {}, params = {}, query = {}, headers = {} } = {}) {
     const key = Object.keys(routes).find((k) => {
@@ -3897,6 +3898,9 @@ test("moving (1.5): asked, agreed by the practice and the patient, copied, the a
     score: JSON.stringify({ total: 12, max: 27, band: "moderate" }), result: JSON.stringify({ answers: [1, 2, 1, 2, 1, 2, 1, 2, 0] }) });
   b.makeRecord("biometrics", { patient: pat.id, day: "2026-11-02", values: JSON.stringify({ restingHr: 61 }), platform: "ios" });
   b.makeRecord("notes", { patient: pat.id, author: doc.id, authorName: "Dr B", text: "stays at B" });
+  const med = b.makeRecord("medications", { patient: pat.id, clinician: doc.id, byName: "Dr B", name: "Epilim", dose: "500 mg", confirm: true, status: "active",
+    schedule: JSON.stringify({ times: ["08:00"], every: 1, unit: "day", days: [], start: "2026-10-01", end: "" }), activeFrom: "2026-10-01 00:00:00.000Z" });
+  b.makeRecord("medlog", { medication: med.id, patient: pat.id, slot: "2026-10-13 06:00:00.000Z", status: "taken", answeredAt: "2026-10-13 06:05:00.000Z" });
 
   // 1. Dr X asks
   const asked = a.call("POST", `/api/steady/linked/${rid}/act`, { auth: x, body: { action: "move-request", message: "Pat is moving to Cape Town" } });
@@ -3951,6 +3955,10 @@ test("moving (1.5): asked, agreed by the practice and the patient, copied, the a
   assert.equal(JSON.parse(asg.getString("score")).total, 12);
   assert.equal(asg.getString("byName"), "Dr B (Practice B)");
   assert.equal(a.store.biometrics.filter((r) => r.getString("patient") === moved.id).length, 1);
+  const meds = a.store.medications.filter((r) => r.getString("patient") === moved.id);
+  assert.equal(meds.length, 1);
+  assert.equal(meds[0].getString("byName"), "Dr B (Practice B)");
+  assert.equal(a.store.medlog.filter((r) => r.getString("medication") === meds[0].id)[0].getString("status"), "taken");
   assert.equal((a.store.notes || []).filter((r) => r.getString("patient") === moved.id).length, 0, "Practice B's notes stay there");
   assert.equal(a.store.remotepatients[0].getString("status"), "moved");
   assert.ok(a.store.notifications.some((n) => n.getString("recipient") === x.id && /Pat Patient's Steady moved here/.test(n.getString("title"))));
@@ -4026,4 +4034,145 @@ test("moving (1.5): a no stands; an email already used here holds the move up an
   assert.match(told[0].getString("body"), /already signs in with Pat Patient's email/);
   assert.equal(b.store.patientmoves[1].getString("status"), "ready", "still waiting at Practice B");
   assert.equal(pat.getString("movedTo"), "");
+});
+
+/* ---------- 1.5: times of day, custom frequencies, medication reminders ---------- */
+
+test("schedules (1.5): sent for a time, it reaches the patient then, and repeats on its schedule", () => {
+  // 14 Oct 2026 (a Wednesday), 10:00 UTC: 12:00 in South Africa
+  const rt = makeRuntime({ env: ENV });
+  const MIN = 60000, HOUR = 60 * MIN;
+  const sast = (day, hm) => Date.parse(day + "T" + hm + ":00+02:00");
+  const doc = rt.makeUser({ name: "Dr Doc", role: "clinician", active: true, email: "d@x.test" });
+  const other = rt.makeUser({ name: "Dr Other", role: "clinician", active: true, email: "o@x.test" });
+  const pat = rt.makeUser({ name: "Pat", role: "patient", clinician: doc.id, active: true, email: "p@x.test", tzOffset: 120 });
+  const phq = rt.store.instruments.find((r) => r.getString("key") === "phq9");
+  const told = () => rt.store.notifications.filter((n) => n.getString("recipient") === pat.id && n.getString("kind") === "assigned").length;
+
+  // daily at 18:00: nothing now, then at six
+  const a = rt.create("assignments", doc, { patient: pat.id, clinician: doc.id, instrument: phq.id, repeat: "daily", schedule: { times: ["18:00"], unit: "day" } });
+  assert.equal(a.status, 200, JSON.stringify(a));
+  assert.equal(a.record.getString("repeat"), "daily");
+  assert.equal(Date.parse(a.record.getString("availableFrom").replace(" ", "T")), sast("2026-10-14", "18:00"));
+  assert.equal(told(), 0, "not before its time");
+  assert.equal(rt.create("assignments", doc, { patient: pat.id, clinician: doc.id, instrument: phq.id, schedule: { times: [] } }).status, 400);
+  rt.crons.steady_reminders();
+  assert.equal(told(), 0);
+  rt.tick(6 * HOUR + MIN);
+  rt.crons.steady_reminders();
+  assert.equal(told(), 1, "at 18:00 where they are");
+  rt.crons.steady_reminders();
+  assert.equal(told(), 1, "once");
+  // the morning nudge leaves it alone
+  rt.crons.steady_due_today();
+  assert.equal(told(), 1);
+  // answered at 18:30: the next one tomorrow at 18:00, on the same schedule
+  rt.tick(29 * MIN);
+  const answers = { phq9_1: 1, phq9_2: 1, phq9_3: 1, phq9_4: 1, phq9_5: 1, phq9_6: 1, phq9_7: 1, phq9_8: 1, phq9_9: 0 };
+  assert.equal(rt.call("POST", `/api/steady/assignments/${a.record.id}/complete`, { auth: pat, body: { answers } }).status, 200);
+  const next = rt.store.assignments.find((r) => r.getString("status") === "pending" && r.getString("patient") === pat.id);
+  assert.equal(Date.parse(next.getString("availableFrom").replace(" ", "T")), sast("2026-10-15", "18:00"));
+  assert.deepEqual(JSON.parse(next.getString("schedule")).times, ["18:00"]);
+
+  // a custom one: twice a day, every second day
+  const c = rt.create("assignments", doc, { patient: pat.id, clinician: doc.id, instrument: phq.id, schedule: { times: ["20:00", "08:00"], unit: "day", every: 2 } });
+  assert.equal(c.record.getString("repeat"), "custom");
+  // the clinician changes when it comes: Mondays at 07:30
+  const ch = rt.call("POST", `/api/steady/assignments/${c.record.id}/schedule`, { auth: doc, body: { schedule: { times: ["07:30"], unit: "week", days: [1] } } });
+  assert.equal(ch.status, 200);
+  assert.equal(ch.data.repeat, "custom");
+  assert.equal(ch.data.availableFrom, sast("2026-10-19", "07:30"));
+  assert.ok(rt.store.auditlog.some((r) => r.getString("action") === "assignment.schedule" && /every week on Monday at 07:30/.test(r.getString("target"))));
+  assert.equal(rt.call("POST", `/api/steady/assignments/${c.record.id}/schedule`, { auth: other, body: { schedule: null } }).status, 404);
+  // and back to "now"
+  const now = rt.call("POST", `/api/steady/assignments/${c.record.id}/schedule`, { auth: doc, body: { schedule: null } });
+  assert.equal(now.data.availableFrom, null);
+  assert.equal(now.data.repeat, "once");
+  // once, at a time already past: there now
+  const before = told();
+  const o = rt.create("assignments", doc, { patient: pat.id, clinician: doc.id, instrument: phq.id, schedule: { times: ["06:00"], unit: "once" } });
+  assert.equal(o.record.getString("availableFrom"), "");
+  assert.equal(told(), before + 1);
+});
+
+test("medication reminders (1.5): set by the clinician, pushed at each time, confirmed if asked, in the export", () => {
+  const rt = makeRuntime({ env: ENV });
+  const MIN = 60000, HOUR = 60 * MIN;
+  const sast = (day, hm) => Date.parse(day + "T" + hm + ":00+02:00");
+  const doc = rt.makeUser({ name: "Dr Doc", role: "clinician", active: true, email: "d@x.test" });
+  const other = rt.makeUser({ name: "Dr Other", role: "clinician", active: true, email: "o@x.test" });
+  const pat = rt.makeUser({ name: "Pat", role: "patient", clinician: doc.id, active: true, email: "p@x.test", tzOffset: 120, idNumber: ID_P, idKind: "sa" });
+  rt.makeRecord("devices", { user: pat.id, platform: "android", provider: "fcm", token: "pat-token" });
+  const pushed = () => rt.pushes.filter((x) => x.targets.some((t) => t.token === "pat-token")).length;
+  const add = (who, body) => rt.call("POST", `/api/steady/patients/${pat.id}/medications`, { auth: who, body });
+  const mine = () => rt.call("GET", "/api/steady/me/medications", { auth: pat }).data;
+
+  // set at 12:00 their time: twice a day, asking them to confirm
+  const body = { name: "Epilim", dose: "500 mg, 1 tablet", instructions: "With breakfast or supper", schedule: { times: ["08:00", "21:00"], unit: "day" }, confirm: true };
+  assert.equal(add(other, body).status, 404);
+  assert.equal(add(pat, body).status, 403);
+  assert.equal(add(doc, { ...body, name: " " }).status, 400);
+  const m = add(doc, body);
+  assert.equal(m.status, 200, JSON.stringify(m));
+  assert.equal(m.data.words, "every day at 08:00 and 21:00");
+  assert.equal(m.data.next, sast("2026-10-14", "21:00"), "08:00 had passed when it was set");
+  assert.ok(rt.store.auditlog.some((r) => r.getString("action") === "medication.create" && /Epilim, every day at 08:00 and 21:00, confirmed/.test(r.getString("target"))));
+  // the patient's day: just tonight
+  let day = mine();
+  assert.deepEqual(day.items.map((i) => [i.name, i.at, i.status]), [["Epilim", sast("2026-10-14", "21:00"), "later"]]);
+  assert.equal(day.medicines[0].dose, "500 mg, 1 tablet");
+  rt.crons.steady_reminders();
+  assert.equal(pushed(), 0);
+  // at 21:00, a push; they say they took it
+  rt.tick(9 * HOUR);
+  rt.crons.steady_reminders();
+  assert.equal(pushed(), 1);
+  rt.crons.steady_reminders();
+  assert.equal(pushed(), 1, "once");
+  day = mine();
+  assert.equal(day.items[0].status, "due");
+  assert.equal(day.items[0].canAnswer, true);
+  const ans = rt.call("POST", "/api/steady/me/medications", { auth: pat, body: { medication: m.data.id, at: sast("2026-10-14", "21:00"), taken: true } });
+  assert.equal(ans.status, 200, JSON.stringify(ans));
+  assert.equal(ans.data.items[0].status, "taken");
+  assert.ok(rt.store.auditlog.some((r) => r.getString("action") === "medication.taken" && r.getString("actor") === pat.id));
+  // a time that isn't one of the medicine's isn't answered
+  assert.equal(rt.call("POST", "/api/steady/me/medications", { auth: pat, body: { medication: m.data.id, at: sast("2026-10-14", "20:00"), taken: true } }).status, 400);
+  // next morning they take it at 07:40, before the reminder: no reminder then
+  rt.tick(10 * HOUR + 40 * MIN);
+  assert.equal(rt.call("POST", "/api/steady/me/medications", { auth: pat, body: { medication: m.data.id, at: sast("2026-10-15", "08:00"), taken: false } }).status, 200);
+  rt.tick(21 * MIN);
+  rt.crons.steady_reminders();
+  assert.equal(pushed(), 1, "already answered");
+  // the clinician sees how often it was taken
+  const view = rt.call("GET", `/api/steady/patients/${pat.id}/medications`, { auth: doc }).data.medications[0];
+  assert.deepEqual(view.adherence, { days: 14, reminded: 2, taken: 1, notTaken: 1, noAnswer: 0 });
+  // a colleague it's shared with sees them too; someone else doesn't
+  assert.equal(rt.call("GET", `/api/steady/patients/${pat.id}/medications`, { auth: other }).status, 404);
+
+  // without asking to confirm: reminded, and nothing to answer
+  const quiet = add(doc, { name: "Lithium", dose: "400 mg", schedule: { times: ["22:00"], unit: "day" } });
+  rt.tick(14 * HOUR);
+  rt.crons.steady_reminders();
+  assert.equal(pushed(), 2);
+  assert.equal(mine().items.find((i) => i.name === "Lithium").status, "reminded");
+  assert.equal(rt.call("POST", "/api/steady/me/medications", { auth: pat, body: { medication: quiet.data.id, at: sast("2026-10-15", "22:00"), taken: true } }).status, 400);
+
+  // in the export, with each reminder and answer
+  const ex = rt.call("GET", `/api/steady/patients/${pat.id}/export`, { auth: doc, query: { lock: "1", from: "2026-10-01", to: "2026-10-31" } });
+  const meds = ex.data.patients[0].medications;
+  assert.deepEqual(meds.map((x) => x.name), ["Epilim", "Lithium"]);
+  assert.deepEqual(meds[0].log.map((l) => l.status), ["taken", "not-taken", "due"], "the 15th's 21:00 is still unanswered");
+  assert.equal(meds[0].schedule, "every day at 08:00 and 21:00");
+
+  // changed, then stopped: no more reminders
+  const up = rt.call("POST", `/api/steady/patients/${pat.id}/medications/${m.data.id}`, { auth: doc, body: { action: "update", ...body, dose: "750 mg" } });
+  assert.equal(up.data.dose, "750 mg");
+  assert.equal(rt.call("POST", `/api/steady/patients/${pat.id}/medications/${m.data.id}`, { auth: doc, body: { action: "stop" } }).data.status, "stopped");
+  assert.equal(rt.call("POST", `/api/steady/patients/${pat.id}/medications/${quiet.data.id}`, { auth: doc, body: { action: "stop" } }).data.status, "stopped");
+  const n = pushed();
+  rt.tick(24 * HOUR);
+  rt.crons.steady_reminders();
+  assert.equal(pushed(), n);
+  assert.equal(mine().items.length, 0);
 });

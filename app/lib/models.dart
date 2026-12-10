@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:pocketbase/pocketbase.dart';
 
+import 'schedule.dart';
+
 DateTime? parsePbDate(Object? v) {
   if (v is! String || v.isEmpty) return null;
   return DateTime.tryParse(v.replaceFirst(' ', 'T'))?.toLocal();
@@ -381,6 +383,9 @@ class Assignment {
   final Map<String, dynamic> result;
   final Score? score;
   final Instrument? instrument;
+
+  /// A time of day or a custom frequency (1.5), or null: as soon as it's sent.
+  final Schedule? schedule;
   Assignment({
     required this.id,
     required this.patientId,
@@ -397,6 +402,7 @@ class Assignment {
     required this.score,
     required this.instrument,
     this.byName = '',
+    this.schedule,
   });
 
   factory Assignment.fromRecord(RecordModel r) {
@@ -418,6 +424,7 @@ class Assignment {
       score: Score.fromJson(r.data['score']),
       instrument: inst == null ? null : Instrument.fromRecord(inst),
       byName: r.getStringValue('byName'),
+      schedule: Schedule.tryParse(r.data['schedule']),
     );
   }
 

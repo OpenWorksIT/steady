@@ -139,6 +139,7 @@ Future<Uint8List> buildHeidiPdf(ExportBundle bundle, ExportPatient p, {required 
       ..._questionnaires(p),
       ..._checkins(p),
       ..._watch(p),
+      ..._medication(p),
       ..._radrDays(p, radrVersion),
       ..._notes(p),
       ..._notToInfer(),
@@ -388,6 +389,20 @@ List<pw.Widget> _watch(ExportPatient p) {
           v(d.values, 'spo2_avg', (x) => '${_n(x)}%'),
         ],
     ], widths: {0: const pw.FixedColumnWidth(78)}),
+  ];
+}
+
+/// Medication reminders (1.5): what the clinician wrote, and whether the patient said they took
+/// it, when they were asked. Reported, not checked.
+List<pw.Widget> _medication(ExportPatient p) {
+  if (p.medications.isEmpty) return [];
+  return [
+    _h2('Medication reminders'),
+    _para('Reminders the clinician set in Steady, with their wording. When the patient was asked to confirm, their answer is what they '
+        'reported, not a check that the medicine was taken. Steady does not check doses.'),
+    for (final m in p.medications)
+      _bullet('${m.name}${m.dose.isEmpty ? '' : ', ${m.dose}'}${m.instructions.isEmpty ? '' : ' (${m.instructions})'}: ${m.schedule}'
+          '${m.stopped != null ? '; stopped ${_dayShort(m.stopped!)}' : ''}. ${m.summary}.'),
   ];
 }
 

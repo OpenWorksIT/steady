@@ -105,8 +105,14 @@ class _MoveClaimScreenState extends State<MoveClaimScreen> {
 
   Future<void> _save() async {
     setState(() => _error = null);
-    if (_pw.text.length < 10) return setState(() => _error = 'Choose a password of at least 10 characters.');
-    if (_pw.text != _again.text) return setState(() => _error = "The two passwords aren't the same.");
+    if (_pw.text.length < 10) {
+      setState(() => _error = 'Choose a password of at least 10 characters.');
+      return;
+    }
+    if (_pw.text != _again.text) {
+      setState(() => _error = "The two passwords aren't the same.");
+      return;
+    }
     try {
       await AppScope.of(context).claimMove(_pw.text);
     } catch (e) {

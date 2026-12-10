@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 
 import '../../app_state.dart';
 import '../../models.dart';
+import '../../schedule.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'clinician_shell.dart';
+import 'schedule_editor.dart';
 
 class ResultScreen extends StatelessWidget {
   final String assignmentId;
@@ -36,7 +38,17 @@ class ResultScreen extends StatelessWidget {
             const SizedBox(height: 14),
             ..._body(context, a),
             if (a.status == 'pending') ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 10),
+              Text(
+                a.schedule != null
+                    ? 'Reaches them ${a.schedule!.describe()}, their time${a.available ? '' : '. Next: ${relTime(a.availableFrom)}'}.'
+                    : a.available
+                        ? 'Waiting for them now${a.repeat != 'once' && a.repeat.isNotEmpty ? ', and repeats ${a.repeat}' : ''}.'
+                        : 'Reaches them ${relTime(a.availableFrom)}.',
+                style: TextStyle(color: context.sc.ink2),
+              ),
+              TextButton(onPressed: () => _when(context, a, reload), child: const Text('Change when it reaches them')),
+              const SizedBox(height: 8),
               OutlinedButton(
                 onPressed: () => guarded(context, () async {
                   final nav = Navigator.of(context);
@@ -50,6 +62,42 @@ class ResultScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// A time of day, or a custom frequency, for something still waiting (1.5).
+  Future<void> _when(BuildContext context, Assignment a, Future<void> Function() reload) async {
+    var repeat = a.schedule?.repeatName ?? a.repeat;
+    Schedule? schedule = a.schedule;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          title: Text('When ${a.name} reaches them'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: ScheduleEditor(
+                repeat: repeat,
+                schedule: schedule,
+                onChanged: (r, s) => set(() {
+                  repeat = r;
+                  schedule = s;
+                }),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await guarded(context, () async {
+      await AppScope.api(context).setAssignmentSchedule(a.id, schedule, repeat: repeat);
+      await reload();
+    }, done: 'Saved');
   }
 
   List<Widget> _body(BuildContext context, Assignment a) {

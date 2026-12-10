@@ -454,7 +454,7 @@ function sortByAttention(list) {
  * Repeats and invite codes
  * ------------------------------------------------------------------ */
 
-/** How often an activity can repeat ("once" doesn't). */
+/** How often an activity can repeat ("once" doesn't). A schedule of its own is "custom" (lib/schedule.js). */
 var REPEATS = ["once", "daily", "weekly", "fortnightly", "monthly", "quarterly"];
 
 /** Local midnight (as UTC ms) n calendar months after local midnight startMs; the 31st falls back to the month's last day. */
