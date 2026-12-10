@@ -2,7 +2,7 @@
 //
 // Shown once on first launch, before sign-in. DRAFT for the practice to approve.
 // Change [privacyNoticeVersion] whenever the text changes so everyone sees it again.
-const privacyNoticeVersion = 'privacy-5';
+const privacyNoticeVersion = 'privacy-6';
 
 const privacyNoticeTitle = 'Your privacy';
 
@@ -17,9 +17,11 @@ const privacyNoticeSections = <(String, String)>[
     'What is collected',
     'Your name and email address; your check-ins and anything you write in them; your answers to questionnaires '
         'and exercises; and, only if you turn it on, daily summaries of heart rate, sleep, steps and blood oxygen '
-        'from your watch. Also some technical details: the app version and kind of phone, your time zone, a '
-        'notification token so the app can tell you when something new arrives, and the internet address you '
-        'connect from, which the practice keeps in its access log for security.',
+        'from your watch. Your ID or passport number, which your clinician adds: every file exported about you opens '
+        'only with it, and if your practice is in Steady\'s network, a clinician at another practice can find you by it '
+        'to ask whether they may see your Steady (nothing is shown until you say yes). Also some technical details: '
+        'the app version and kind of phone, your time zone, a notification token so the app can tell you when something '
+        'new arrives, and the internet address you connect from, which the practice keeps in its access log for security.',
   ),
   (
     'Who can see it',
@@ -30,8 +32,11 @@ const privacyNoticeSections = <(String, String)>[
         'note-taking service, its consent statement says so. When you join you choose whether the practice may contact '
         'you about what you share in Steady; you can change that in Settings. OpenWorks IT runs the practice\'s server on its behalf: '
         'it can technically reach the server to keep it running, does not read patients\' information, and is bound to '
-        'keep it confidential. Your information is not sold, not used for advertising, and not shared with anyone '
-        'else unless the law requires it.',
+        'keep it confidential. A clinician at another practice sees your Steady only if you say yes in the app, for '
+        'that clinician; they can save a copy in your record at their practice, and you can stop it at any time in '
+        'Settings. If your care moves to another practice, your Steady can move there too, only if you and your practice '
+        'both agree. Your information is not sold, not used for advertising, and not shared with anyone else unless you '
+        'say yes, as above, or the law requires it.',
   ),
   (
     'How it is protected',

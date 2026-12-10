@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../app_state.dart';
 import '../../services/api.dart';
+import '../../services/sharing.dart';
 import '../clinician/server_health.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -48,6 +49,46 @@ const _actions = {
   'account.email-changed': 'Changed their email address',
   'account.email-code-sent': 'Asked for a code to change their email',
   'account.email-change.failed': 'Tried to change their email (wrong password)',
+  // between practices (1.4; docs/SHARING.md): "peer." is a clinician at another practice, through
+  // their server; "linked." is a clinician here, about a patient at another practice
+  'peer.search': 'Another practice searched by ID number',
+  'peer.refused': 'Another practice\'s search was refused',
+  'peer.overview': 'Another practice opened its list',
+  'peer.patient.summary': 'Another practice opened a patient',
+  'peer.patient.activity': 'Another practice read what was sent and answered',
+  'peer.patient.biometrics': 'Another practice looked at watch data',
+  'peer.patient.radr': 'Another practice looked at RADR',
+  'peer.patient.radr-explain': 'Another practice looked at how RADR was worked out',
+  'peer.patient.export': 'Another practice exported a patient',
+  'peer.patient.export.heidi': 'Another practice exported a patient for AI note-taking',
+  'peer.assignment.create': 'Another practice sent something',
+  'peer.assignment.cancel': 'Another practice cancelled something sent',
+  'peer.primary.asked': 'Another practice asked for primary care',
+  'peer.primary.kept': 'Primary care stayed with another practice',
+  'peer.link.left': 'Another practice stopped seeing a patient',
+  'link.granted': 'A patient let another practice see their Steady',
+  'link.declined': 'A patient said no to another practice',
+  'link.withdrawn': 'A patient stopped another practice seeing their Steady',
+  'patient.primary': 'Primary care changed',
+  'patient.primary.kept': 'Kept primary care here',
+  'patient.primary.asked-back': 'Asked for primary care back',
+  'linked.search': 'Searched another practice by ID number',
+  'linked.overview': 'Opened patients at other practices',
+  'linked.patient.summary': 'Opened a patient at another practice',
+  'linked.patient.export': 'Exported a patient at another practice',
+  // moving a patient's Steady (1.5)
+  'peer.move.asked': 'Another practice asked to move a patient\'s Steady there',
+  'patient.move.agreed': 'Agreed to move a patient\'s Steady to another practice',
+  'patient.move.declined': 'Said no to moving a patient\'s Steady',
+  'move.patient-yes': 'A patient said yes to moving their Steady',
+  'move.patient-no': 'A patient said no to moving their Steady',
+  'peer.move.export': 'Another practice copied a patient\'s Steady (moving)',
+  'peer.move.copied': 'A patient\'s Steady moved to another practice',
+  'patient.move.released': 'Signed and removed a moved patient\'s Steady',
+  'linked.move-request': 'Asked to move a patient\'s Steady here',
+  'linked.move.copied': 'A patient\'s Steady was copied here from another practice',
+  'linked.move.done': 'A patient\'s Steady moved here',
+  'patient.move.signed-in': 'A patient opened their moved Steady here',
 };
 
 String _describe(String action) {
@@ -55,6 +96,8 @@ String _describe(String action) {
   if (action.startsWith('list.') || action.startsWith('view.')) return 'Read ${action.split('.').last}';
   if (action.startsWith('patient.care')) return 'Changed a patient\'s care settings';
   if (action.startsWith('patient.radr.')) return 'Changed RADR measures';
+  if (action.startsWith('linked.patient.')) return 'Looked at a patient at another practice';
+  if (action.startsWith('linked.')) return 'Did something for a patient at another practice';
   return action;
 }
 
@@ -190,7 +233,14 @@ class _AuditScreenState extends State<AuditScreen> {
   Widget build(BuildContext context) {
     final api = AppScope.api(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Audit report')),
+      appBar: AppBar(title: const Text('Audit report'), actions: [
+        // what the practice signed before a moved patient's Steady was removed (1.5)
+        IconButton(
+          tooltip: 'Patients moved to other practices',
+          icon: const Icon(Icons.swap_horiz),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MovedAwayScreen())),
+        ),
+      ]),
       body: Loader<({List<AuditRow> rows, bool truncated})>(
         key: _key,
         load: () => api.audit(days: _days),
@@ -256,4 +306,37 @@ class ServerHealthScreen extends StatelessWidget {
           Text('Updates are installed by OpenWorks IT or the master clinician.', style: TextStyle(color: context.sc.ink3)),
         ]),
       );
+}
+
+/// The signed statements of patients whose Steady moved to another practice: who asked, who
+/// agreed, and who signed that the practice kept what it must before it was removed here.
+class MovedAwayScreen extends StatelessWidget {
+  const MovedAwayScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final api = AppScope.api(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Moved to other practices')),
+      body: Loader<List<ReleasedMove>>(
+        load: api.releasedMoves,
+        builder: (context, list, _) => ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 28), children: [
+          if (list.isEmpty) Text('No patient\'s Steady has moved away from this practice.', style: TextStyle(color: context.sc.ink2)),
+          for (final m in list)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${m.patient} to ${m.to}', style: context.tt.titleSmall),
+                  const SizedBox(height: 4),
+                  Text('Asked by ${m.askedBy}; agreed by ${m.agreedBy}. Signed by ${m.signedBy}${m.at == null ? '' : ', ${relTime(m.at)}'}.',
+                      style: context.tt.bodySmall?.copyWith(color: context.sc.ink2)),
+                  const SizedBox(height: 6),
+                  Text('“${m.statement}”', style: context.tt.bodySmall),
+                ]),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
 }

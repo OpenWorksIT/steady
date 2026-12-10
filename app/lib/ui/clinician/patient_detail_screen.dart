@@ -244,6 +244,18 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> with SingleTi
                 PopupMenuItem(value: 'deactivate', child: ListTile(leading: Icon(Icons.block), title: Text('Stop access'))),
               ],
             ),
+          // a colleague the patient is shared with exports for their own record too
+          if (!own)
+            PopupMenuButton<String>(
+              tooltip: 'Export',
+              icon: const Icon(Icons.download_outlined),
+              onSelected: _menu,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'pdf', child: ListTile(leading: Icon(Icons.picture_as_pdf_outlined), title: Text('PDF report'))),
+                PopupMenuItem(value: 'excel', child: ListTile(leading: Icon(Icons.table_chart_outlined), title: Text('Export to Excel'))),
+                PopupMenuItem(value: 'heidi', child: ListTile(leading: Icon(Icons.description_outlined), title: Text('Export for AI note-taking'), subtitle: Text('Text PDF for your AI scribe; only what\'s new'))),
+              ],
+            ),
         ],
         bottom: TabBar(controller: _tabs, tabs: const [Tab(text: 'Overview'), Tab(text: 'Notes'), Tab(text: 'Wearable'), Tab(text: 'RADR')]),
       ),

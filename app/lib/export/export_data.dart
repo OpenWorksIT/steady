@@ -316,7 +316,11 @@ class ExportBundle {
 
   /// Everyone's export: the patients left out because their ID number isn't on file yet.
   final List<String> leftOut;
-  ExportBundle(this.practice, this.clinician, this.generatedAt, this.patients, {this.password = '', this.leftOut = const []});
+
+  /// A patient at another practice: the practice whose Steady keeps their data (the export is
+  /// [practice]'s, for its own record). Empty for this practice's own patients.
+  final String heldAt;
+  ExportBundle(this.practice, this.clinician, this.generatedAt, this.patients, {this.password = '', this.leftOut = const [], this.heldAt = ''});
   factory ExportBundle.fromJson(Map<String, dynamic> j) => ExportBundle(
         '${j['practice'] ?? ''}',
         '${j['clinician'] ?? ''}',
@@ -324,7 +328,11 @@ class ExportBundle {
         asList(j['patients']).map((p) => ExportPatient.fromJson(asMap(p))).toList(),
         password: '${asMap(j['lock'])['value'] ?? ''}',
         leftOut: asList(j['leftOut']).map((x) => '$x').toList(),
+        heldAt: '${j['heldAt'] ?? ''}',
       );
+
+  /// Whose Steady the data comes from.
+  String get source => heldAt.isEmpty ? practice : heldAt;
 }
 
 /// A file name part that doesn't give the patient away (an intercepted email shows the file's
