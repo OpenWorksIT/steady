@@ -1453,7 +1453,7 @@ test("exports keep every watch day of a long history, newest included", () => {
   const days = [];
   for (let i = 1100; i >= 0; i--) days.push(new Date(rt.now() - i * DAY).toISOString().slice(0, 10));
   days.forEach((d) => rt.makeRecord("biometrics", { patient: p.id, day: d, values: JSON.stringify({ steps: 5000 }) }));
-  const out = rt.call("GET", "/api/steady/patients/" + p.id + "/export", { auth: doc });
+  const out = rt.call("GET", "/api/steady/patients/" + p.id + "/export", { auth: doc, query: { lock: "1" } });
   assert.equal(out.status, 200);
   const got = out.data.patients[0].wearable.days;
   assert.equal(got.length, days.length, "all 1 101 days, not the first 1 000");
@@ -1779,7 +1779,7 @@ test("RADR baseline started again: from a chosen day, with who and why; undone t
   assert.match(ex.words, /baseline was started again on/);
   assert.equal(ex.baseline.reason, "joined during a crisis, now settled");
   // exports say so
-  const out = rt.call("GET", "/api/steady/patients/" + c.id + "/export", { auth: doc, query: { from: "2020-01-01", to: "2027-01-01" } }).data.patients[0];
+  const out = rt.call("GET", "/api/steady/patients/" + c.id + "/export", { auth: doc, query: { from: "2020-01-01", to: "2027-01-01", lock: "1" } }).data.patients[0];
   assert.equal(out.radr.baseline.from, from);
   // undone: all their data again
   assert.equal(rt.call("POST", url, { auth: doc, body: { from: "" } }).status, 200);
@@ -1840,7 +1840,7 @@ test("care: answers waiting for review first, then RADR; stable at the bottom, a
   assert.equal(rt.call("POST", "/api/steady/patients/" + b.id + "/flags/review", { auth: doc, body: { key: "nonsense", label: "x" } }).status, 400);
   // exports carry the review, the note, the methods, and the Heidi series marker
   // (the test's check-ins are dated before the fake account was made, so ask for the period)
-  const ex = rt.call("GET", "/api/steady/patients/" + b.id + "/export", { auth: doc, query: { from: "2020-01-01", to: "2027-01-01" } }).data.patients[0];
+  const ex = rt.call("GET", "/api/steady/patients/" + b.id + "/export", { auth: doc, query: { from: "2020-01-01", to: "2027-01-01", lock: "1" } }).data.patients[0];
   const exFlag = ex.flags.find((f) => f.key === flag.key);
   assert.ok(exFlag && exFlag.review && exFlag.review.note === "Spoke on the phone, safe.", "the export says the flag was reviewed");
   assert.ok(ex.notes.some((n) => /Spoke on the phone/.test(n.text)));
@@ -1851,7 +1851,7 @@ test("care: answers waiting for review first, then RADR; stable at the bottom, a
   assert.equal(mark.data.part, 1);
   mark = rt.call("POST", "/api/steady/patients/" + b.id + "/heidi-export", { auth: doc, body: { kind: "since", from: "2026-10-11", to: "2026-10-14" } });
   assert.equal(mark.data.part, 2);
-  assert.equal(rt.call("GET", "/api/steady/patients/" + b.id + "/export", { auth: doc }).data.patients[0].lastHeidiExport.to, "2026-10-14");
+  assert.equal(rt.call("GET", "/api/steady/patients/" + b.id + "/export", { auth: doc, query: { lock: "1" } }).data.patients[0].lastHeidiExport.to, "2026-10-14");
   assert.equal(rt.call("POST", "/api/steady/patients/" + b.id + "/heidi-export", { auth: col, body: { kind: "since", from: "2026-10-11", to: "2026-10-14" } }).status, 404);
   assert.equal(rt.call("POST", "/api/steady/patients/" + b.id + "/heidi-export", { auth: doc, body: { kind: "since", from: "2026-10-15", to: "2026-10-11" } }).status, 400);
   list = rt.call("GET", "/api/steady/overview", { auth: doc }).data.patients;
@@ -2192,7 +2192,7 @@ test("staff sign-in 1.0: linked devices, emailed codes, confirm it's you, lockin
   assert.equal(rt.call("POST", `/api/steady/people/${pat.id}/reset-password`, { auth: doc, headers: onPhone }).status, 200);
   rt.tick(6 * 60000);
   assert.equal(rt.call("POST", `/api/steady/people/${pat.id}/reset-password`, { auth: doc, headers: onPhone }).status, 403);
-  assert.equal(rt.call("GET", "/api/steady/export", { auth: doc, headers: onPhone }).status, 403);
+  assert.equal(rt.call("GET", "/api/steady/export", { auth: doc, headers: onPhone, query: { lock: "1" } }).status, 403);
 
   // your devices; removing one signs out everywhere but keeps you signed in here
   const list = rt.call("GET", "/api/steady/me/devices", { auth: doc, headers: { "X-Steady-Device": phone.key } }).data;
@@ -3201,7 +3201,7 @@ test("audit: a look at several patients is one row with them nested, and each pa
   assert.equal(rowsOf("patients.overview")[1].getString("patient"), dee.id);
 
   // an export of everyone: one row
-  assert.equal(rt.call("GET", "/api/steady/export", { auth: doc }).status, 200);
+  assert.equal(rt.call("GET", "/api/steady/export", { auth: doc, query: { lock: "1" } }).status, 200);
   assert.equal(rowsOf("patients.export").length, 1);
   assert.equal(rowsOf("patients.export")[0].getString("patients").split(" ").length, 4);
 
@@ -3234,9 +3234,9 @@ test("ID numbers: the clinician adds a checked one; no export without it; each f
   const set = (who, p, kind, number) => rt.call("POST", `/api/steady/patients/${p.id}/id-number`, { auth: who, body: { kind, number } });
 
   // no export yet: the clinician is told what to do
-  const none = rt.call("GET", `/api/steady/patients/${ann.id}/export`, { auth: doc });
+  const none = rt.call("GET", `/api/steady/patients/${ann.id}/export`, { auth: doc, query: { lock: "1" } });
   assert.equal(none.status, 409);
-  assert.equal(none.data.code, "id-number-needed");
+  assert.equal(none.data.export.code, "id-number-needed");
   assert.deepEqual(rt.call("GET", `/api/steady/patients/${ann.id}/id-number`, { auth: doc }).data.idNumber, null);
 
   // checked: 13 digits, a real date, the check digit
@@ -3260,15 +3260,24 @@ test("ID numbers: the clinician adds a checked one; no export without it; each f
   assert.deepEqual(logged.map((a) => a.getString("target")), ["added:sa", "added:passport"]);
   assert.ok(!rt.store.auditlog.some((a) => /8001015009087|A12345678/.test(a.getString("target"))));
 
+  // an app that can't lock the file (older than 1.4) gets no export, the ID number on file or not
+  for (const path of [`/api/steady/patients/${ann.id}/export`, "/api/steady/export"]) {
+    const old = rt.call("GET", path, { auth: doc });
+    assert.equal(old.status, 409, path);
+    assert.equal(old.data.export.code, "update-app", path);
+  }
+  // and the gate comes after who may see the patient
+  assert.equal(rt.call("GET", `/api/steady/patients/${ann.id}/export`, { auth: other }).status, 404);
+
   // the export carries its password, apart from the record
-  const ex = rt.call("GET", `/api/steady/patients/${ann.id}/export`, { auth: doc });
+  const ex = rt.call("GET", `/api/steady/patients/${ann.id}/export`, { auth: doc, query: { lock: "1" } });
   assert.equal(ex.status, 200);
   assert.deepEqual(ex.data.lock, { kind: "sa", value: "8001015009087" });
   assert.ok(!/8001015009087/.test(JSON.stringify(ex.data.patients)), "the number isn't in the record itself");
 
   // everyone: only those with a number, and who was left out
   const cas = rt.makeUser({ name: "Cas", role: "patient", clinician: doc.id, active: true, email: "cas@x.test" });
-  const all = rt.call("GET", "/api/steady/export", { auth: doc });
+  const all = rt.call("GET", "/api/steady/export", { auth: doc, query: { lock: "1" } });
   assert.equal(all.status, 200);
   assert.deepEqual(all.data.patients.map((p) => p.patient.name).sort(), ["Ann", "Ben"]);
   assert.deepEqual(all.data.leftOut, ["Cas"]);
@@ -3505,6 +3514,7 @@ test("network: a clinician elsewhere finds a patient only by exact ID number, se
   assert.equal(mine.data.asks[0].clinician, "Dr X");
   assert.equal(mine.data.asks[0].practice, "Practice A");
   assert.equal(mine.data.registeredAt, "Practice B");
+  assert.equal(mine.data.network, true);
   // nobody else answers for them
   assert.equal(b.call("POST", "/api/steady/me/sharing", { auth: doc, body: { link: link.id, answer: "yes" } }).status, 403);
   const yes = b.call("POST", "/api/steady/me/sharing", { auth: pat, body: { link: link.id, answer: "yes" } });

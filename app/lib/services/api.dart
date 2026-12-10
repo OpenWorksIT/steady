@@ -1107,10 +1107,10 @@ class Api {
   Future<void> deleteQuote(String id) => pb.collection('quotes').delete(id);
 
   /// One patient's whole record (or a date range), for a PDF or Excel export.
+  /// (lock=1: this app locks the file, so the server hands it the record; older apps get no export)
   Future<Map<String, dynamic>> exportPatient(String patientId, {String? from, String? to}) =>
-      confirmed(() => pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/export', query: {'from': ?from, 'to': ?to}));
+      confirmed(() => pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/export', query: {'from': ?from, 'to': ?to, 'lock': '1'}));
 
-  /// All of this clinician's own patients.
   /// The patient's last Heidi-ready export, or null (for offering "since the last export").
   Future<Map<String, dynamic>?> lastHeidiExport(String patientId) async {
     final res = await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/heidi-export');
@@ -1121,7 +1121,9 @@ class Api {
   Future<void> markHeidiExport(String patientId, {required String kind, required String from, required String to}) =>
       pb.send('/api/steady/patients/$patientId/heidi-export', method: 'POST', body: {'kind': kind, 'from': from, 'to': to});
 
-  Future<Map<String, dynamic>> exportAll() => confirmed(() => pb.send<Map<String, dynamic>>('/api/steady/export'));
+  /// All of this clinician's own patients.
+  /// (lock=1: this app locks the file, so the server hands it the record; older apps get no export)
+  Future<Map<String, dynamic>> exportAll() => confirmed(() => pb.send<Map<String, dynamic>>('/api/steady/export', query: {'lock': '1'}));
 
   /// Server and updates (server admins): status from deploy/ctl/steady-ctl.sh.
   Future<Map<String, dynamic>> systemStatus() => pb.send<Map<String, dynamic>>('/api/steady/system');

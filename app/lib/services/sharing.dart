@@ -162,7 +162,14 @@ class MySharing {
   final List<({String id, LinkedPerson who, DateTime? at, bool primary})> asks, links;
   final String registeredAt;
   final LinkedPerson primary;
-  const MySharing(this.asks, this.links, this.registeredAt, this.primary);
+
+  /// Whether the patient's practice is in Steady's network (none is until OpenWorks connects it).
+  final bool network;
+  const MySharing(this.asks, this.links, this.registeredAt, this.primary, {this.network = false});
+
+  /// Settings offers the page only where it means something: a server in the network, or
+  /// anyone still asked or seen from elsewhere (say, after their practice left the network).
+  bool get worthShowing => network || asks.isNotEmpty || links.isNotEmpty;
   factory MySharing.fromJson(Map<String, dynamic> j) {
     ({String id, LinkedPerson who, DateTime? at, bool primary}) one(Object? raw) {
       final x = asMap(raw);
@@ -175,7 +182,8 @@ class MySharing {
     }
 
     return MySharing(asList(j['asks']).map(one).toList(), asList(j['links']).map(one).toList(), '${j['registeredAt'] ?? ''}',
-        LinkedPerson.fromJson(asMap(j['primary'])));
+        LinkedPerson.fromJson(asMap(j['primary'])),
+        network: j['network'] == true);
   }
 }
 
