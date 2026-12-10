@@ -109,7 +109,9 @@ function canUpdate(rec) {
 function requireExportLock(e) {
   var q = e.requestInfo().query || {};
   if (String(q.lock || "") !== "1") {
-    throw new ApiError(409, "Update Steady to export. Every export is now locked, and this copy of the app can't lock it. Exports work in the web app now.", { code: "update-app" });
+    // (PocketBase passes a code on only as a ValidationError, as with confirm_needed)
+    var why = "Update Steady to export. Every export is now locked, and this copy of the app can't lock it. Exports work in the web app now.";
+    throw new ApiError(409, why, { export: new ValidationError("update-app", why) });
   }
 }
 

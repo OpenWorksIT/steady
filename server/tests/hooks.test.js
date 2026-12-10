@@ -3236,7 +3236,7 @@ test("ID numbers: the clinician adds a checked one; no export without it; each f
   // no export yet: the clinician is told what to do
   const none = rt.call("GET", `/api/steady/patients/${ann.id}/export`, { auth: doc, query: { lock: "1" } });
   assert.equal(none.status, 409);
-  assert.equal(none.data.code, "id-number-needed");
+  assert.equal(none.data.export.code, "id-number-needed");
   assert.deepEqual(rt.call("GET", `/api/steady/patients/${ann.id}/id-number`, { auth: doc }).data.idNumber, null);
 
   // checked: 13 digits, a real date, the check digit
@@ -3264,7 +3264,7 @@ test("ID numbers: the clinician adds a checked one; no export without it; each f
   for (const path of [`/api/steady/patients/${ann.id}/export`, "/api/steady/export"]) {
     const old = rt.call("GET", path, { auth: doc });
     assert.equal(old.status, 409, path);
-    assert.equal(old.data.code, "update-app", path);
+    assert.equal(old.data.export.code, "update-app", path);
   }
   // and the gate comes after who may see the patient
   assert.equal(rt.call("GET", `/api/steady/patients/${ann.id}/export`, { auth: other }).status, 404);
