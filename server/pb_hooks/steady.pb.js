@@ -276,6 +276,27 @@ routerAdd("POST", "/api/steady/assignments/{id}/cancel", (e) => {
   return e.json(200, { id: a.id, status: "cancelled" });
 }, $apis.requireAuth());
 
+// When a waiting questionnaire or exercise reaches the patient (and how often it repeats): a
+// schedule (lib/schedule.js), or null for "now, and as before" with an optional preset repeat.
+routerAdd("POST", "/api/steady/assignments/{id}/schedule", (e) => {
+  const s = require(`${__hooks}/lib/server.js`);
+  s.requireRole(e, "clinician");
+  let a = null;
+  try { a = $app.findRecordById("assignments", e.request.pathValue("id")); } catch (_) { a = null; }
+  if (!a) throw new NotFoundError("Not found.");
+  const p = s.ownPatient($app, e.auth.id, a.getString("patient"));
+  require(`${__hooks}/lib/links.js`).requireLocalPrimary($app, p);
+  if (a.getString("status") !== "pending") throw s.badRequest("Only waiting activities can be changed.");
+  const b = s.body(e);
+  const M = require(`${__hooks}/lib/meds.js`);
+  M.applySchedule($app, a, p, b.schedule || null, { keepRepeat: !b.schedule });
+  // without a time: how often it repeats, as before 1.5
+  if (!b.schedule && s.core.REPEATS.indexOf(String(b.repeat || "")) >= 0) a.set("repeat", String(b.repeat));
+  $app.save(a);
+  s.audit($app, e, "assignment.schedule", "assignment:" + a.id + " " + M.scheduleWords(a), a.getString("patient"));
+  return e.json(200, { id: a.id, repeat: a.getString("repeat"), availableFrom: s.toMs(a, "availableFrom") || null, schedule: s.readJson(a, "schedule") });
+}, $apis.requireAuth());
+
 /* ---------- instruments ---------- */
 
 routerAdd("POST", "/api/steady/instruments", (e) => {
@@ -492,7 +513,10 @@ routerAdd("POST", "/api/steady/assignments/{id}/complete", (e) => {
   if (score) a.set("score", score);
   $app.save(a);
 
-  const next = core.nextAvailable(a.getString("repeat"), answered, e.auth.getInt("tzOffset"));
+  // the next one: at the schedule's next time (1.5), or the start of the next day, week or month
+  const sch = s.readJson(a, "schedule");
+  const next = sch && sch.times ? require(`${__hooks}/lib/schedule.js`).nextSlot(sch, answered, e.auth.getInt("tzOffset") || 120)
+    : core.nextAvailable(a.getString("repeat"), answered, e.auth.getInt("tzOffset"));
   if (next) {
     const n = new Record($app.findCollectionByNameOrId("assignments"));
     n.set("patient", a.getString("patient"));
@@ -503,6 +527,7 @@ routerAdd("POST", "/api/steady/assignments/{id}/complete", (e) => {
     n.set("repeat", a.getString("repeat"));
     n.set("byName", a.getString("byName"));
     n.set("availableFrom", s.dateValue(next));
+    if (sch && sch.times) n.set("schedule", sch);
     $app.save(n);
   }
 
@@ -731,6 +756,8 @@ onRecordCreateRequest((e) => {
   r.set("byName", "");
   if (!r.getString("repeat")) r.set("repeat", "once");
   r.set("note", s.core.str(r.getString("note"), 280));
+  // when it reaches them: a time of day or a custom frequency (1.5), or as soon as it's sent
+  require(`${__hooks}/lib/meds.js`).applySchedule(e.app, r, p, s.readJson(r, "schedule"));
   e.next();
   s.audit(e.app, e, "assignment.create", "assignment:" + r.id, r.getString("patient"));
 }, "assignments");
@@ -957,6 +984,8 @@ cronAdd("steady_due_today", "0 5 * * *", () => {
   const seen = {};
   due.forEach((a) => {
     const p = a.getString("patient");
+    // those with a time of their own are told at that time (steady_reminders)
+    if (s.readJson(a, "schedule")) return;
     if (seen[p]) return;
     seen[p] = true;
     s.notify($app, { recipient: p, kind: "assigned", assignment: a.id, title: "Ready for today", body: "You have something to do today.", severity: "none" });
@@ -970,6 +999,14 @@ cronAdd("steady_reminders", "* * * * *", () => {
     require(`${__hooks}/lib/reminders.js`).run($app, s.nowMs());
   } catch (err) {
     $app.logger().warn("steady: reminders failed", "error", String(err));
+  }
+  // questionnaires and exercises sent for a time of day, and medication reminders (1.5)
+  try {
+    const M = require(`${__hooks}/lib/meds.js`);
+    M.deliverScheduled($app, s.nowMs());
+    M.run($app, s.nowMs());
+  } catch (err) {
+    $app.logger().warn("steady: scheduled reminders failed", "error", String(err));
   }
 });
 

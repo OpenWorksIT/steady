@@ -8,7 +8,7 @@
  *   2. The patient's practice here agrees: their own clinician, or a master clinician.
  *   3. The patient agrees on their phone.
  *   4. The other server copies the patient's Steady (profile, check-ins, questionnaires and
- *      exercises, watch data) and makes them a patient of the clinician who asked. This server
+ *      exercises, watch data, medication reminders) and makes them a patient of the clinician who asked. This server
  *      gives the patient's app the new address and a one-time code to sign in there with.
  *   5. Here, the patient's clinician (or a master clinician) exports what the practice must keep
  *      in its clinical record and signs that it has; only then is the patient's Steady removed
@@ -212,10 +212,12 @@ function bundleOf(app, p) {
       return { created: a.getString("created"), instrument: instrument(a.getString("instrument")), status: a.getString("status"),
         note: a.getString("note"), repeat: a.getString("repeat"), availableFrom: a.getString("availableFrom"), completedAt: a.getString("completedAt"),
         selfStarted: a.getBool("selfStarted"), result: s.readJson(a, "result"), score: s.readJson(a, "score"), completionId: a.getString("completionId"),
+        schedule: s.readJson(a, "schedule"),
         // who sent it, kept: here that was the patient's own clinician unless someone elsewhere did
         byName: a.getString("byName") || (a.getBool("selfStarted") ? "" : L().whoAt(own, here)) };
     }).filter(function (a) { return a.instrument; }),
-    instruments: instruments
+    instruments: instruments,
+    medications: require(__hooks + "/lib/meds.js").bundle(app, p)
   };
 }
 
@@ -366,7 +368,7 @@ function build(app, cl, bundle) {
     ids[key] = i.id;
   });
 
-  var n = { checkins: 0, biometrics: 0, assignments: 0 };
+  var n = { checkins: 0, biometrics: 0, assignments: 0, medications: 0 };
   (bundle.checkins || []).forEach(function (c) {
     var r = new Record(app.findCollectionByNameOrId("checkins"));
     r.set("patient", u.id);
@@ -409,10 +411,15 @@ function build(app, cl, bundle) {
     if (a.score) r.set("score", a.score);
     if (/^[a-z0-9]{1,15}$/.test(String(a.completionId || ""))) r.set("completionId", String(a.completionId));
     r.set("byName", str(a.byName, 200));
+    if (a.schedule && a.schedule.times) {
+      r.set("schedule", a.schedule);
+      r.set("repeat", require(__hooks + "/lib/schedule.js").repeatName(a.schedule));
+    }
     if (a.created) r.setRaw("created", new DateTime(String(a.created)));
     q.save(r);
     n.assignments++;
   });
+  n.medications = require(__hooks + "/lib/meds.js").build(app, u, cl, from, bundle.medications);
   return { user: u, counts: n };
 }
 
@@ -441,7 +448,8 @@ function bring(app, cl, r) {
       r2.set("move", { status: "copied", localId: local.id, counts: counts, at: s.nowMs() });
       tx.save(r2);
       s.audit(tx, actorFor(cl), "linked.move.copied", "from " + peer.name + ": " + counts.checkins + " check-ins, " +
-        counts.assignments + " questionnaires and exercises, " + counts.biometrics + " days of watch data", local.id);
+        counts.assignments + " questionnaires and exercises, " + counts.biometrics + " days of watch data, " +
+        counts.medications + " medication reminders", local.id);
     });
     r = app.findRecordById("remotepatients", r.id);
     // RADR's latest day for the patient list (it's worked out from what just arrived)

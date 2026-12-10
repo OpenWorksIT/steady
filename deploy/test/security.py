@@ -1121,6 +1121,17 @@ def practice(su, tag, S1, S2, a, b, c, patA, patC, phq9):
     s, r = call("PATCH", f"/api/collections/users/records/{a}", patA, {"primaryPeer": "elsewhere", "primaryLink": "x"})
     s2, me = call("GET", f"/api/collections/users/records/{a}", su)
     check(N, "a patient can't set who their primary clinician is through the REST API", s in (200, 400, 403, 404) and s2 == 200 and not me.get("primaryPeer") and not me.get("primaryLink"), [s, s2])
+    # 1.5: medication reminders (lib/meds.js): their own clinician sets them, the patient answers
+    s, r = call("GET", "/api/collections/medications/records", doc1)
+    check(N, "medication reminders aren't open through the REST API", s in (403, 404), r)
+    s, r = call("GET", "/api/collections/medlog/records", patA)
+    check(N, "nor the answers to them", s in (403, 404), r)
+    s, r = call("POST", f"/api/steady/patients/{a}/medications", patA, {"name": "x", "schedule": {"times": ["08:00"]}})
+    check(N, "a patient can't set their own medication reminders", s == 403, r)
+    s, r = call("POST", f"/api/steady/patients/{a}/medications", doc2, {"name": "x", "schedule": {"times": ["08:00"]}})
+    check(N, "another clinician can't set a patient's medication reminders", s in (403, 404), r)
+    s, r = call("POST", "/api/steady/me/medications", patA, {"medication": "nosuchmed000000", "at": 1, "taken": True})
+    check(N, "a patient can't answer a reminder that isn't theirs", s == 404, r)
     # 1.5: moving a patient's Steady (lib/moves.js): only through the practice and the patient
     s, r = call("GET", "/api/steady/me/move", patA)
     check(N, "a patient sees no move until one is asked for and their practice agrees", s == 200 and r.get("move") is None, r)

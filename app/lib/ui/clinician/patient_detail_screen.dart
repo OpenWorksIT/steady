@@ -13,6 +13,7 @@ import '../widgets.dart';
 import 'assign_screen.dart';
 import 'clinician_shell.dart';
 import 'linked_patients.dart';
+import 'medication_screen.dart';
 import 'patient_care.dart';
 import 'radr_explain.dart';
 import 'radr_tab.dart';
@@ -405,9 +406,11 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> with SingleTi
             WearableWeekCard(patientId: widget.patientId, onOpen: _openWearable),
             const SizedBox(height: 12),
             if (!widget.shared) ...[
-              FilledButton.icon(onPressed: _send, icon: const Icon(Icons.send), label: const Text('Send a questionnaire or exercise')),
+              FilledButton.icon(onPressed: _send, icon: const Icon(Icons.send), label: const Text('Send a questionnaire, exercise or reminder')),
               const SizedBox(height: 8),
             ],
+            // medication reminders, if any (docs/MEDICATION.md)
+            MedicationsCard(key: ValueKey(('meds', _key)), patientId: widget.patientId, patientName: _name, own: !widget.shared),
             const SectionHeader('Questionnaires and exercises'),
             if (d.assignments.isEmpty) Text('Nothing sent yet.', style: TextStyle(color: context.sc.ink2)),
             for (final a in d.assignments)
@@ -448,7 +451,7 @@ class _AssignmentRow extends StatelessWidget {
     }
     final when = a.status == 'done'
         ? 'Completed ${relTime(a.completedAt)}${a.selfStarted ? ' · self-started' : ''}'
-        : 'Sent ${relTime(a.created)}${a.repeat != 'once' && a.repeat.isNotEmpty ? ' · repeats ${a.repeat}' : ''}'
+        : 'Sent ${relTime(a.created)}${a.schedule != null ? ' · ${a.schedule!.describe()}' : a.repeat != 'once' && a.repeat.isNotEmpty ? ' · repeats ${a.repeat}' : ''}'
             '${a.byName.isEmpty ? '' : ' · from ${a.byName}'}';
     return Card(
       clipBehavior: Clip.antiAlias,
