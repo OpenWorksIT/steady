@@ -10,6 +10,7 @@ import '../../services/api.dart';
 import '../../services/meds.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'clinician_shell.dart';
 import 'schedule_editor.dart';
 
 /// Add a medication reminder, or change or stop one ([existing]).
