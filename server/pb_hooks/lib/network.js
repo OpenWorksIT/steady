@@ -79,9 +79,10 @@ function signature(key, from, to, path, time, n, payload) {
 
 /**
  * Calls another practice's server: POST path with payload, signed. Returns its JSON answer, or
- * throws an ApiError a clinician can read ("Practice X's server didn't answer").
+ * throws an ApiError a clinician can read ("Practice X's server didn't answer"). opts.timeout:
+ * seconds (8; a patient's whole Steady moving takes longer).
  */
-function call(app, peerId, path, payload) {
+function call(app, peerId, path, payload, opts) {
   var c = config(app);
   var p = peer(app, peerId);
   if (!c || !p) throw new BadRequestError("That practice isn't in Steady's network.");
@@ -91,7 +92,7 @@ function call(app, peerId, path, payload) {
   var req = { from: c.self.id, to: p.id, time: time, nonce: n, payload: body, sig: signature(p.key, c.self.id, p.id, path, time, n, body) };
   var res;
   try {
-    res = $http.send({ url: p.url + path, method: "POST", body: JSON.stringify(req), headers: { "Content-Type": "application/json" }, timeout: 8 });
+    res = $http.send({ url: p.url + path, method: "POST", body: JSON.stringify(req), headers: { "Content-Type": "application/json" }, timeout: (opts && opts.timeout) || 8 });
   } catch (err) {
     throw new ApiError(502, p.name + "'s Steady server didn't answer. Try again later.");
   }

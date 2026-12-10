@@ -97,6 +97,7 @@ Future<Uint8List> buildPdfReport(ExportBundle bundle, ExportPatient p, {Uint8Lis
       ..._radr(p),
       ..._wearable(p),
       ..._exercises(p),
+      ..._medication(p),
       ..._notes(p),
       ..._clinicianNotes(p),
       ..._method(p),
@@ -141,7 +142,8 @@ pw.Widget _cover(ExportBundle bundle, ExportPatient p, String range, pw.MemoryIm
           child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
             pw.Text(bundle.practice.toUpperCase(), style: pw.TextStyle(fontSize: 11, color: _white, fontWeight: pw.FontWeight.bold, letterSpacing: 1.2)),
             pw.SizedBox(height: 2),
-            pw.Text('Steady · between-session record', style: const pw.TextStyle(fontSize: 9, color: PdfColor.fromInt(0xFFD6E3EB))),
+            pw.Text(bundle.heldAt.isEmpty ? 'Steady · between-session record' : 'Steady · between-session record, kept at ${bundle.heldAt}',
+                style: const pw.TextStyle(fontSize: 9, color: PdfColor.fromInt(0xFFD6E3EB))),
           ]),
         ),
         pw.Container(
@@ -645,6 +647,26 @@ List<pw.Widget> _exercises(ExportPatient p) {
           _cell(e.key, bold: true),
           _cell('${e.value}'),
           _cell(_dateTime(p.exercises.where((x) => x.name == e.key).map((x) => x.at).reduce((a, b) => a.isAfter(b) ? a : b))),
+        ],
+    ]),
+  ];
+}
+
+/// Medication reminders in the period (1.5): what the clinician wrote, and how often taken
+/// when the patient was asked to confirm.
+List<pw.Widget> _medication(ExportPatient p) {
+  if (p.medications.isEmpty) return [];
+  return [
+    _section('Medication reminders', 'As the clinician wrote them in Steady. Steady reminds; it doesn\'t check doses.'),
+    _table(['Medicine', 'When', 'In this period'], [
+      for (final m in p.medications)
+        [
+          pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text([m.name, if (m.dose.isNotEmpty) m.dose].join(' · '), style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: _ink)),
+            if (m.instructions.isNotEmpty) pw.Text(m.instructions, style: _small),
+          ]),
+          _cell('${m.schedule}${m.stopped != null ? ' (stopped ${_dateTime(m.stopped!)})' : ''}'),
+          _cell(m.summary, colour: m.confirm && m.notTaken + m.noAnswer > 0 ? _alert : _ink),
         ],
     ]),
   ];

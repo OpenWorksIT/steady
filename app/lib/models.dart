@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:pocketbase/pocketbase.dart';
 
+import 'schedule.dart';
+
 DateTime? parsePbDate(Object? v) {
   if (v is! String || v.isEmpty) return null;
   return DateTime.tryParse(v.replaceFirst(' ', 'T'))?.toLocal();
@@ -381,6 +383,9 @@ class Assignment {
   final Map<String, dynamic> result;
   final Score? score;
   final Instrument? instrument;
+
+  /// A time of day or a custom frequency (1.5), or null: as soon as it's sent.
+  final Schedule? schedule;
   Assignment({
     required this.id,
     required this.patientId,
@@ -397,6 +402,7 @@ class Assignment {
     required this.score,
     required this.instrument,
     this.byName = '',
+    this.schedule,
   });
 
   factory Assignment.fromRecord(RecordModel r) {
@@ -418,6 +424,7 @@ class Assignment {
       score: Score.fromJson(r.data['score']),
       instrument: inst == null ? null : Instrument.fromRecord(inst),
       byName: r.getStringValue('byName'),
+      schedule: Schedule.tryParse(r.data['schedule']),
     );
   }
 
@@ -551,9 +558,14 @@ class PatientSummary {
   /// primary clinician when that's one of them (null: primary care is at this practice).
   final List<({String name, String practice})> linked;
   final ({String name, String practice})? primaryElsewhere;
+
+  /// Their Steady moved to this practice (to export and sign off here), or came from it.
+  final String movedTo, movedFrom;
   PatientSummary({
     this.linked = const [],
     this.primaryElsewhere,
+    this.movedTo = '',
+    this.movedFrom = '',
     this.contact = '',
     this.contactAt,
     this.deletionRequestedAt,
@@ -610,6 +622,8 @@ class PatientSummary {
       primaryElsewhere: j['primaryElsewhere'] is Map
           ? (name: '${asMap(j['primaryElsewhere'])['name'] ?? ''}', practice: '${asMap(j['primaryElsewhere'])['practice'] ?? ''}')
           : null,
+      movedTo: '${j['movedTo'] ?? ''}',
+      movedFrom: '${j['movedFrom'] ?? ''}',
     );
   }
 

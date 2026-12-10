@@ -28,7 +28,12 @@ var OWNED = [
   ["devicelinks", "user"],
   ["feedback", "who"],
   // the invite they joined with (it carries the name the clinician typed)
-  ["invites", "usedBy"]
+  ["invites", "usedBy"],
+  // other practices that saw them (1.4)
+  ["peerlinks", "patient"],
+  // medication reminders and the answers (1.5)
+  ["medlog", "patient"],
+  ["medications", "patient"]
 ];
 
 var WHY = [

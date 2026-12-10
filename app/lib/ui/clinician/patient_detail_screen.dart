@@ -13,6 +13,7 @@ import '../widgets.dart';
 import 'assign_screen.dart';
 import 'clinician_shell.dart';
 import 'linked_patients.dart';
+import 'medication_screen.dart';
 import 'patient_care.dart';
 import 'radr_explain.dart';
 import 'radr_tab.dart';
@@ -244,6 +245,18 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> with SingleTi
                 PopupMenuItem(value: 'deactivate', child: ListTile(leading: Icon(Icons.block), title: Text('Stop access'))),
               ],
             ),
+          // a colleague the patient is shared with exports for their own record too
+          if (!own)
+            PopupMenuButton<String>(
+              tooltip: 'Export',
+              icon: const Icon(Icons.download_outlined),
+              onSelected: _menu,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'pdf', child: ListTile(leading: Icon(Icons.picture_as_pdf_outlined), title: Text('PDF report'))),
+                PopupMenuItem(value: 'excel', child: ListTile(leading: Icon(Icons.table_chart_outlined), title: Text('Export to Excel'))),
+                PopupMenuItem(value: 'heidi', child: ListTile(leading: Icon(Icons.description_outlined), title: Text('Export for AI note-taking'), subtitle: Text('Text PDF for your AI scribe; only what\'s new'))),
+              ],
+            ),
         ],
         bottom: TabBar(controller: _tabs, tabs: const [Tab(text: 'Overview'), Tab(text: 'Notes'), Tab(text: 'Wearable'), Tab(text: 'RADR')]),
       ),
@@ -393,9 +406,11 @@ class _PatientDetailScreenState extends State<PatientDetailScreen> with SingleTi
             WearableWeekCard(patientId: widget.patientId, onOpen: _openWearable),
             const SizedBox(height: 12),
             if (!widget.shared) ...[
-              FilledButton.icon(onPressed: _send, icon: const Icon(Icons.send), label: const Text('Send a questionnaire or exercise')),
+              FilledButton.icon(onPressed: _send, icon: const Icon(Icons.send), label: const Text('Send a questionnaire, exercise or reminder')),
               const SizedBox(height: 8),
             ],
+            // medication reminders, if any (docs/MEDICATION.md)
+            MedicationsCard(key: ValueKey(('meds', _key)), patientId: widget.patientId, patientName: _name, own: !widget.shared),
             const SectionHeader('Questionnaires and exercises'),
             if (d.assignments.isEmpty) Text('Nothing sent yet.', style: TextStyle(color: context.sc.ink2)),
             for (final a in d.assignments)
@@ -436,7 +451,7 @@ class _AssignmentRow extends StatelessWidget {
     }
     final when = a.status == 'done'
         ? 'Completed ${relTime(a.completedAt)}${a.selfStarted ? ' · self-started' : ''}'
-        : 'Sent ${relTime(a.created)}${a.repeat != 'once' && a.repeat.isNotEmpty ? ' · repeats ${a.repeat}' : ''}'
+        : 'Sent ${relTime(a.created)}${a.schedule != null ? ' · ${a.schedule!.describe()}' : a.repeat != 'once' && a.repeat.isNotEmpty ? ' · repeats ${a.repeat}' : ''}'
             '${a.byName.isEmpty ? '' : ' · from ${a.byName}'}';
     return Card(
       clipBehavior: Clip.antiAlias,

@@ -10,6 +10,7 @@ import 'package:pocketbase/pocketbase.dart';
 
 import '../feedback/trail.dart';
 import '../models.dart';
+import '../schedule.dart';
 import 'outbox.dart';
 import 'session_store.dart';
 
@@ -501,6 +502,9 @@ class Api {
       pb.authStore.save('${res['token']}', RecordModel.fromJson(asMap(res['record'])));
 
   bool get mustChangePassword => me?.getBoolValue('mustChangePassword') ?? false;
+
+  /// A patient whose Steady moved to another practice: that practice's name (their app follows it).
+  String get movedTo => me?.getStringValue('movedTo') ?? '';
   /// A reset by the practice admin or master clinician: finished with a code emailed to the patient.
   bool get emailCodeNeeded => me?.getBoolValue('emailCodeNeeded') ?? false;
   bool get twoStepOn => (me?.getStringValue('totpEnabledAt') ?? '').isNotEmpty;
@@ -886,15 +890,22 @@ class Api {
     return Biometrics.fromJson(res);
   }
 
-  Future<void> assign({required String patientId, required String instrumentId, String note = '', String repeat = 'once'}) async {
+  /// [schedule]: a time of day or a custom frequency (1.5); null reaches them as soon as it's sent.
+  Future<void> assign({required String patientId, required String instrumentId, String note = '', String repeat = 'once', Schedule? schedule}) async {
     await pb.collection('assignments').create(body: {
       'patient': patientId,
       'clinician': myId,
       'instrument': instrumentId,
       'note': note,
-      'repeat': repeat,
+      'repeat': schedule?.repeatName ?? repeat,
+      if (schedule != null) 'schedule': schedule.toJson(),
     });
   }
+
+  /// When a waiting questionnaire or exercise reaches the patient (null: now, repeating [repeat]
+  /// as before).
+  Future<void> setAssignmentSchedule(String id, Schedule? schedule, {String? repeat}) =>
+      pb.send('/api/steady/assignments/$id/schedule', method: 'POST', body: {'schedule': schedule?.toJson(), 'repeat': ?repeat});
 
   Future<void> cancelAssignment(String id) => pb.send('/api/steady/assignments/$id/cancel', method: 'POST');
 
@@ -1028,9 +1039,13 @@ class Api {
 
   /// status: '' (seeing them), 'stable' or 'archived'.
   /// The patient's ID number as the clinician's screens show it (kind and last four), or null.
-  Future<PatientIdNumber?> idNumber(String patientId) async {
+  Future<PatientIdNumber?> idNumber(String patientId) async => (await idNumberOnFile(patientId)).number;
+
+  /// The ID number on file, and whether this clinician is the one who adds it (their own patient)
+  /// or a colleague the patient is shared with.
+  Future<({PatientIdNumber? number, bool own})> idNumberOnFile(String patientId) async {
     final res = await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/id-number');
-    return res['idNumber'] is Map ? PatientIdNumber.fromJson(asMap(res['idNumber'])) : null;
+    return (number: res['idNumber'] is Map ? PatientIdNumber.fromJson(asMap(res['idNumber'])) : null, own: res['own'] != false);
   }
 
   /// kind: "sa" (South African ID, checked by the server) or "passport" (passport or other ID).
@@ -1106,20 +1121,25 @@ class Api {
 
   Future<void> deleteQuote(String id) => pb.collection('quotes').delete(id);
 
-  /// One patient's whole record (or a date range), for a PDF or Excel export.
+  /// One patient's whole record (or a date range), for a PDF or Excel export: a patient of this
+  /// practice (their own clinician's or a colleague's), or one at another practice (read from
+  /// there, logged at both).
   /// (lock=1: this app locks the file, so the server hands it the record; older apps get no export)
   Future<Map<String, dynamic>> exportPatient(String patientId, {String? from, String? to}) =>
-      confirmed(() => pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/export', query: {'from': ?from, 'to': ?to, 'lock': '1'}));
+      confirmed(() => pb.send<Map<String, dynamic>>(patientRoute(patientId, 'export'), query: {'from': ?from, 'to': ?to, 'lock': '1'}));
 
-  /// The patient's last Heidi-ready export, or null (for offering "since the last export").
+  /// This clinician's last Heidi-ready export of the patient, or null (for offering "since the
+  /// last export"). Each clinician has their own series.
   Future<Map<String, dynamic>?> lastHeidiExport(String patientId) async {
-    final res = await pb.send<Map<String, dynamic>>('/api/steady/patients/$patientId/heidi-export');
+    final res = await pb.send<Map<String, dynamic>>(patientRoute(patientId, 'heidi-export'));
     return res['last'] is Map ? asMap(res['last']) : null;
   }
 
   /// After saving a Heidi-ready export: what it covered (kind: since | all; days YYYY-MM-DD).
-  Future<void> markHeidiExport(String patientId, {required String kind, required String from, required String to}) =>
-      pb.send('/api/steady/patients/$patientId/heidi-export', method: 'POST', body: {'kind': kind, 'from': from, 'to': to});
+  Future<void> markHeidiExport(String patientId, {required String kind, required String from, required String to}) => isLinkedPatient(patientId)
+      ? pb.send('/api/steady/linked/${patientId.substring(5)}/act',
+          method: 'POST', body: {'action': 'heidi-mark', 'kind': kind, 'from': from, 'to': to})
+      : pb.send('/api/steady/patients/$patientId/heidi-export', method: 'POST', body: {'kind': kind, 'from': from, 'to': to});
 
   /// All of this clinician's own patients.
   /// (lock=1: this app locks the file, so the server hands it the record; older apps get no export)

@@ -343,6 +343,7 @@ function makeRuntime(opts = {}) {
   run(path.join(HOOKS, "steady_operator.pb.js"));
   run(path.join(HOOKS, "steady_community.pb.js"));
   run(path.join(HOOKS, "steady_network.pb.js"));
+  run(path.join(HOOKS, "steady_meds.pb.js"));
 
   function call(method, p, { auth = null, body = {}, params = {}, query = {}, headers = {} } = {}) {
     const key = Object.keys(routes).find((k) => {
@@ -3712,4 +3713,376 @@ test("network: a practice that leaves the network; Dr X leaves; searches are lim
   }
   assert.equal(last.status, 400);
   assert.match(last.error, /20 searches today/);
+});
+
+/* ---------- 1.5: exports for everyone who sees a patient; moving a patient's Steady ---------- */
+
+// Practice B's patient Pat, whom Dr X at Practice A sees (Pat said yes): { net, a, b, x, doc, pat, rid }
+function sharedAcross() {
+  const net = makeNetwork();
+  const { a, b } = net;
+  const x = a.makeUser({ name: "Dr X", role: "clinician", active: true, email: "x@a.test" });
+  const doc = b.makeUser({ name: "Dr B", role: "clinician", active: true, email: "doc@b.test" });
+  const pat = b.makeUser({ name: "Pat Patient", role: "patient", clinician: doc.id, active: true, email: "pat@b.test",
+    idNumber: ID_P, idKind: "sa", consentVersion: "consent-3", tzOffset: 120, wearableConsentAt: "2026-11-01 08:00:00.000Z" });
+  const rid = a.call("POST", "/api/steady/linked", { auth: x, body: { practice: "b", kind: "sa", number: ID_P } }).data.id;
+  const link = b.store.peerlinks.find((l) => l.getString("patient") === pat.id);
+  assert.equal(b.call("POST", "/api/steady/me/sharing", { auth: pat, body: { link: link.id, answer: "yes" } }).status, 200);
+  a.call("GET", "/api/steady/linked", { auth: x });
+  return { net, a, b, x, doc, pat, rid, link };
+}
+
+test("exports (1.5): a colleague a patient is shared with exports them; each clinician has their own AI note-taking series", () => {
+  const rt = makeRuntime({ env: ENV });
+  const doc = rt.makeUser({ name: "Dr Own", role: "clinician", active: true, email: "own@x.test" });
+  const col = rt.makeUser({ name: "Dr Colleague", role: "clinician", active: true, email: "col@x.test" });
+  const out = rt.makeUser({ name: "Dr Outside", role: "clinician", active: true, email: "out@x.test" });
+  // a mark from before 1.5: the patient's own clinician's
+  const p = rt.makeUser({ name: "Ann", role: "patient", clinician: doc.id, active: true, email: "ann@x.test", sharedWith: JSON.stringify([col.id]),
+    idNumber: ID_P, idKind: "sa", lastHeidiExport: JSON.stringify({ at: 1, from: "2026-10-01", to: "2026-10-31", part: 1, by: "Dr Own" }) });
+  const lock = { lock: "1" };
+  // the colleague sees whether the ID number is there, and exports
+  assert.deepEqual(rt.call("GET", `/api/steady/patients/${p.id}/id-number`, { auth: col }).data.own, false);
+  assert.equal(rt.call("POST", `/api/steady/patients/${p.id}/id-number`, { auth: col, body: { kind: "sa", number: ID_P } }).status, 404, "only their own clinician changes it");
+  const ex = rt.call("GET", `/api/steady/patients/${p.id}/export`, { auth: col, query: lock });
+  assert.equal(ex.status, 200);
+  assert.equal(ex.data.lock.value, ID_P);
+  assert.ok(rt.store.auditlog.some((r) => r.getString("action") === "patient.export" && r.getString("actor") === col.id));
+  assert.equal(rt.call("GET", `/api/steady/patients/${p.id}/export`, { auth: out, query: lock }).status, 404);
+  // each clinician carries on from their own last file
+  assert.equal(rt.call("GET", `/api/steady/patients/${p.id}/heidi-export`, { auth: doc }).data.last.to, "2026-10-31");
+  assert.equal(rt.call("GET", `/api/steady/patients/${p.id}/heidi-export`, { auth: col }).data.last, null);
+  const m1 = rt.call("POST", `/api/steady/patients/${p.id}/heidi-export`, { auth: col, body: { kind: "all", from: "2026-01-01", to: "2026-11-30" } });
+  assert.equal(m1.data.part, 1);
+  assert.equal(rt.call("POST", `/api/steady/patients/${p.id}/heidi-export`, { auth: col, body: { kind: "since", from: "2026-12-01", to: "2026-12-05" } }).data.part, 2);
+  assert.equal(rt.call("GET", `/api/steady/patients/${p.id}/heidi-export`, { auth: doc }).data.last.part, 1, "the own clinician's series is theirs");
+  assert.equal(rt.call("POST", `/api/steady/patients/${p.id}/heidi-export`, { auth: doc, body: { kind: "since", from: "2026-11-01", to: "2026-12-05" } }).data.part, 2);
+  // the export says whose series it is
+  assert.equal(rt.call("GET", `/api/steady/patients/${p.id}/export`, { auth: col, query: lock }).data.patients[0].lastHeidiExport.to, "2026-12-05");
+  // a colleague is told who adds the number when it's missing
+  const q = rt.makeUser({ name: "Quin", role: "patient", clinician: doc.id, active: true, email: "q@x.test", sharedWith: JSON.stringify([col.id]) });
+  const none = rt.call("GET", `/api/steady/patients/${q.id}/export`, { auth: col, query: lock });
+  assert.equal(none.status, 409);
+  assert.match(none.error, /own clinician needs to add/);
+});
+
+test("exports (1.5): a clinician at another practice exports a patient they see, logged at both, locked with the ID number", () => {
+  const { a, b, x, doc, pat, rid } = sharedAcross();
+  b.makeRecord("checkins", { patient: pat.id, mood: 2, anxiety: 4, sleep: 3, energy: 2, note: "rough week" });
+  b.makeRecord("notes", { patient: pat.id, author: doc.id, authorName: "Dr B", text: "practice B's own note" });
+  // an app that can't lock it gets nothing
+  const old = a.call("GET", `/api/steady/linked/${rid}/export`, { auth: x });
+  assert.equal(old.status, 409);
+  assert.equal(old.data.export.code, "update-app");
+  const ex = a.call("GET", `/api/steady/linked/${rid}/export`, { auth: x, query: { lock: "1", from: "2020-01-01", to: "2027-01-01" } });
+  assert.equal(ex.status, 200);
+  assert.equal(ex.data.practice, "Practice A", "it's Practice A's export, for its own record");
+  assert.equal(ex.data.heldAt, "Practice B");
+  assert.equal(ex.data.clinician, "Dr X");
+  assert.deepEqual(ex.data.lock, { kind: "sa", value: ID_P });
+  const rec = ex.data.patients[0];
+  assert.equal(rec.patient.name, "Pat Patient");
+  assert.equal(rec.checkins.length, 1);
+  assert.equal(rec.notes, undefined, "Practice B's own notes stay there");
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "peer.patient.export" && r.getString("patient") === pat.id && /Dr X \(Practice A\)/.test(r.getString("target"))));
+  assert.ok(a.store.auditlog.some((r) => r.getString("action") === "linked.patient.export" && r.getString("actor") === x.id));
+  // their own AI note-taking series, kept at Practice B, apart from Dr B's
+  assert.equal(a.call("GET", `/api/steady/linked/${rid}/heidi-export`, { auth: x }).data.last, null);
+  const mark = a.call("POST", `/api/steady/linked/${rid}/act`, { auth: x, body: { action: "heidi-mark", kind: "all", from: "2026-01-01", to: "2026-12-01" } });
+  assert.equal(mark.status, 200);
+  assert.equal(mark.data.part, 1);
+  assert.equal(a.call("GET", `/api/steady/linked/${rid}/heidi-export`, { auth: x }).data.last.to, "2026-12-01");
+  assert.equal(b.call("GET", `/api/steady/patients/${pat.id}/heidi-export`, { auth: doc }).data.last, null);
+  // someone else at Practice A can't
+  const y = a.makeUser({ name: "Dr Y", role: "clinician", active: true, email: "y@a.test" });
+  assert.equal(a.call("GET", `/api/steady/linked/${rid}/export`, { auth: y, query: { lock: "1" } }).status, 404);
+});
+
+test("moving (1.5): asked, agreed by the practice and the patient, copied, the app follows, and released with a signature", () => {
+  const { a, b, x, doc, pat, rid } = sharedAcross();
+  // Pat's Steady at Practice B
+  const phq9 = b.store.instruments.find((r) => r.getString("key") === "phq9");
+  const ck = b.makeRecord("checkins", { patient: pat.id, mood: 2, anxiety: 4, sleep: 3, energy: 2, note: "first", created: "2026-11-02 09:00:00.000Z" });
+  b.makeRecord("checkins", { patient: pat.id, mood: 3, anxiety: 3, sleep: 3, energy: 3, note: "second", answeredAt: "2026-11-03 21:00:00.000Z" });
+  b.makeRecord("assignments", { patient: pat.id, clinician: doc.id, instrument: phq9.id, status: "done", completedAt: "2026-11-04 10:00:00.000Z",
+    score: JSON.stringify({ total: 12, max: 27, band: "moderate" }), result: JSON.stringify({ answers: [1, 2, 1, 2, 1, 2, 1, 2, 0] }) });
+  b.makeRecord("biometrics", { patient: pat.id, day: "2026-11-02", values: JSON.stringify({ restingHr: 61 }), platform: "ios" });
+  b.makeRecord("notes", { patient: pat.id, author: doc.id, authorName: "Dr B", text: "stays at B" });
+  const med = b.makeRecord("medications", { patient: pat.id, clinician: doc.id, byName: "Dr B", name: "Epilim", dose: "500 mg", confirm: true, status: "active",
+    schedule: JSON.stringify({ times: ["08:00"], every: 1, unit: "day", days: [], start: "2026-10-01", end: "" }), activeFrom: "2026-10-01 00:00:00.000Z" });
+  b.makeRecord("medlog", { medication: med.id, patient: pat.id, slot: "2026-10-13 06:00:00.000Z", status: "taken", answeredAt: "2026-10-13 06:05:00.000Z" });
+
+  // 1. Dr X asks
+  const asked = a.call("POST", `/api/steady/linked/${rid}/act`, { auth: x, body: { action: "move-request", message: "Pat is moving to Cape Town" } });
+  assert.equal(asked.status, 200);
+  assert.equal(b.store.patientmoves.length, 1);
+  assert.ok(b.store.notifications.some((n) => n.getString("recipient") === doc.id && /asks to move Pat Patient's Steady/.test(n.getString("title"))));
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "peer.move.asked"));
+  assert.equal(a.call("POST", `/api/steady/linked/${rid}/act`, { auth: x, body: { action: "move-request" } }).status, 400, "one move at a time");
+  const home = b.call("GET", `/api/steady/patients/${pat.id}/links`, { auth: doc }).data.move;
+  assert.equal(home.status, "asked");
+  assert.equal(home.message, "Pat is moving to Cape Town");
+  // the patient isn't asked before the practice agrees
+  assert.equal(b.call("GET", "/api/steady/me/sharing", { auth: pat }).data.move, null);
+
+  // 2. the practice: Pat's own clinician (another clinician learns nothing)
+  const other = b.makeUser({ name: "Dr Other", role: "clinician", active: true, email: "o@b.test" });
+  assert.equal(b.call("POST", `/api/steady/patients/${pat.id}/move`, { auth: other, body: { action: "answer", yes: true } }).status, 404);
+  const agreed = b.call("POST", `/api/steady/patients/${pat.id}/move`, { auth: doc, body: { action: "answer", yes: true } });
+  assert.equal(agreed.data.move.status, "agreed");
+  assert.ok(b.store.notifications.some((n) => n.getString("recipient") === pat.id && /Move your Steady to Practice A\?/.test(n.getString("title"))));
+
+  // the cron finds nothing to bring yet
+  a.crons.steady_network_sync();
+  assert.equal(a.store.users.filter((u) => u.getString("role") === "patient").length, 0);
+  assert.ok(a.store.notifications.some((n) => n.getString("recipient") === x.id && /agreed to move Pat Patient's Steady to you/.test(n.getString("title"))));
+
+  // 3. the patient
+  const ask = b.call("GET", "/api/steady/me/sharing", { auth: pat }).data.move;
+  assert.equal(ask.status, "asked");
+  assert.equal(ask.clinician, "Dr X");
+  assert.equal(b.call("POST", "/api/steady/me/move", { auth: doc, body: { move: ask.id, answer: "yes" } }).status, 403);
+  const yes = b.call("POST", "/api/steady/me/move", { auth: pat, body: { move: ask.id, answer: "yes" } });
+  assert.equal(yes.data.move.status, "moving");
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "move.patient-yes" && r.getString("actor") === pat.id));
+
+  // 4. Practice A's server brings it over at its next sync
+  a.crons.steady_network_sync();
+  const moved = a.store.users.find((u) => u.getString("role") === "patient");
+  assert.ok(moved, "Pat is a patient at Practice A now");
+  assert.equal(moved.getString("clinician"), x.id);
+  assert.equal(moved.getString("name"), "Pat Patient");
+  assert.equal(moved.email(), "pat@b.test");
+  assert.equal(moved.getString("idNumber"), ID_P);
+  assert.equal(moved.getString("movedFrom"), "Practice B");
+  assert.equal(moved.getString("created"), pat.getString("created"), "joined when they joined Practice B");
+  const cks = a.store.checkins.filter((c) => c.getString("patient") === moved.id);
+  assert.equal(cks.length, 2);
+  assert.equal(cks.find((c) => c.getString("note") === "first").getString("created"), ck.getString("created"));
+  assert.equal(cks.find((c) => c.getString("note") === "second").getString("answeredAt"), "2026-11-03 21:00:00.000Z");
+  const asg = a.store.assignments.find((r) => r.getString("patient") === moved.id);
+  assert.equal(a.store.instruments.find((i) => i.id === asg.getString("instrument")).getString("key"), "phq9", "Practice A's own PHQ-9");
+  assert.equal(JSON.parse(asg.getString("score")).total, 12);
+  assert.equal(asg.getString("byName"), "Dr B (Practice B)");
+  assert.equal(a.store.biometrics.filter((r) => r.getString("patient") === moved.id).length, 1);
+  const meds = a.store.medications.filter((r) => r.getString("patient") === moved.id);
+  assert.equal(meds.length, 1);
+  assert.equal(meds[0].getString("byName"), "Dr B (Practice B)");
+  assert.equal(a.store.medlog.filter((r) => r.getString("medication") === meds[0].id)[0].getString("status"), "taken");
+  assert.equal((a.store.notes || []).filter((r) => r.getString("patient") === moved.id).length, 0, "Practice B's notes stay there");
+  assert.equal(a.store.remotepatients[0].getString("status"), "moved");
+  assert.ok(a.store.notifications.some((n) => n.getString("recipient") === x.id && /Pat Patient's Steady moved here/.test(n.getString("title"))));
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "peer.move.export"));
+  // a second sync changes nothing
+  a.crons.steady_network_sync();
+  assert.equal(a.store.users.filter((u) => u.getString("role") === "patient").length, 1);
+
+  // at Practice B: Pat's app is sent on; nothing else works for them there
+  assert.equal(pat.getString("movedTo"), "Practice A");
+  assert.equal(b.call("GET", "/api/steady/me/sharing", { auth: pat }).status, 410);
+  const where = b.call("GET", "/api/steady/me/move", { auth: pat }).data.move;
+  assert.equal(where.status, "moved");
+  assert.equal(where.url, "https://a.test");
+  assert.match(where.code, /^[A-Za-z0-9]{32}$/);
+  assert.ok(b.store.notifications.some((n) => n.getString("recipient") === doc.id && /Pat Patient's Steady moved to Practice A/.test(n.getString("title"))));
+  assert.equal(b.store.peerlinks[0].getString("status"), "moved");
+
+  // the app signs in at Practice A with the code and a new password, once
+  assert.equal(a.call("POST", "/api/steady/move/claim", { body: { code: where.code, password: "short" } }).status, 400);
+  const claimed = a.call("POST", "/api/steady/move/claim", { body: { code: where.code, password: "a good long password" } });
+  assert.equal(claimed.status, 200);
+  assert.equal(claimed.data.record.id, moved.id);
+  assert.ok(moved.validatePassword("a good long password"));
+  assert.equal(a.call("POST", "/api/steady/move/claim", { body: { code: where.code, password: "a good long password" } }).status, 400, "once only");
+  assert.ok(a.store.auditlog.some((r) => r.getString("action") === "patient.move.signed-in" && r.getString("patient") === moved.id));
+
+  // 5. Practice B signs that it kept what it must, and Pat's Steady goes from its server
+  const toSign = b.call("GET", `/api/steady/patients/${pat.id}/links`, { auth: doc }).data.move;
+  assert.equal(toSign.status, "copied");
+  assert.match(toSign.release, /exported into their clinical record/);
+  assert.equal(b.call("POST", `/api/steady/patients/${pat.id}/move`, { auth: doc, body: { action: "release", name: "Dr B", agree: false } }).status, 400);
+  const rel = b.call("POST", `/api/steady/patients/${pat.id}/move`, { auth: doc, body: { action: "release", name: "Dr Bea Bester", agree: true } });
+  assert.equal(rel.status, 200);
+  assert.ok(!b.store.users.some((u) => u.id === pat.id), "gone from Practice B's server");
+  assert.equal(b.store.checkins.filter((c) => c.getString("patient") === pat.id).length, 0);
+  assert.equal(b.store.peerlinks.length, 0);
+  const kept = b.store.patientmoves[0];
+  assert.equal(kept.getString("status"), "released");
+  assert.equal(kept.getString("releaseName"), "Dr Bea Bester");
+  assert.equal(kept.getString("code"), "", "the code goes too");
+  assert.ok(b.store.auditlog.some((r) => r.getString("action") === "patient.move.released" && /signed by Dr Bea Bester/.test(r.getString("target"))));
+  // the signed statements, for the practice's records
+  const master = b.makeUser({ name: "Dr Master", role: "clinician", master: true, active: true, email: "m@b.test" });
+  const list = b.call("GET", "/api/steady/moves/released", { auth: master }).data.moves;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].signedBy, "Dr Bea Bester");
+  assert.equal(list[0].to, "Practice A");
+  assert.equal(b.call("GET", "/api/steady/moves/released", { auth: other }).status, 403);
+});
+
+test("moving (1.5): a no stands; an email already used here holds the move up and says why, once", () => {
+  const { a, b, x, doc, pat, rid } = sharedAcross();
+  a.call("POST", `/api/steady/linked/${rid}/act`, { auth: x, body: { action: "move-request" } });
+  // the patient says no
+  b.call("POST", `/api/steady/patients/${pat.id}/move`, { auth: doc, body: { action: "answer", yes: true } });
+  const ask = b.call("GET", "/api/steady/me/sharing", { auth: pat }).data.move;
+  b.call("POST", "/api/steady/me/move", { auth: pat, body: { move: ask.id, answer: "no" } });
+  assert.equal(b.store.patientmoves[0].getString("status"), "declined");
+  a.crons.steady_network_sync();
+  assert.ok(a.store.notifications.some((n) => n.getString("recipient") === x.id && /Moving Pat Patient's Steady: not now/.test(n.getString("title"))));
+  assert.equal(pat.getString("movedTo"), "");
+  // asked again, both say yes, but Practice A already has someone with Pat's email
+  a.call("POST", `/api/steady/linked/${rid}/act`, { auth: x, body: { action: "move-request" } });
+  b.call("POST", `/api/steady/patients/${pat.id}/move`, { auth: doc, body: { action: "answer", yes: true } });
+  const ask2 = b.call("GET", "/api/steady/me/sharing", { auth: pat }).data.move;
+  b.call("POST", "/api/steady/me/move", { auth: pat, body: { move: ask2.id, answer: "yes" } });
+  a.makeUser({ name: "Someone", role: "patient", clinician: x.id, active: true, email: "pat@b.test" });
+  a.crons.steady_network_sync();
+  a.crons.steady_network_sync();
+  const told = a.store.notifications.filter((n) => n.getString("recipient") === x.id && /couldn't move here yet/.test(n.getString("title")));
+  assert.equal(told.length, 1);
+  assert.match(told[0].getString("body"), /already signs in with Pat Patient's email/);
+  assert.equal(b.store.patientmoves[1].getString("status"), "ready", "still waiting at Practice B");
+  assert.equal(pat.getString("movedTo"), "");
+});
+
+/* ---------- 1.5: times of day, custom frequencies, medication reminders ---------- */
+
+test("schedules (1.5): sent for a time, it reaches the patient then, and repeats on its schedule", () => {
+  // 14 Oct 2026 (a Wednesday), 10:00 UTC: 12:00 in South Africa
+  const rt = makeRuntime({ env: ENV });
+  const MIN = 60000, HOUR = 60 * MIN;
+  const sast = (day, hm) => Date.parse(day + "T" + hm + ":00+02:00");
+  const doc = rt.makeUser({ name: "Dr Doc", role: "clinician", active: true, email: "d@x.test" });
+  const other = rt.makeUser({ name: "Dr Other", role: "clinician", active: true, email: "o@x.test" });
+  const pat = rt.makeUser({ name: "Pat", role: "patient", clinician: doc.id, active: true, email: "p@x.test", tzOffset: 120 });
+  const phq = rt.store.instruments.find((r) => r.getString("key") === "phq9");
+  const told = () => rt.store.notifications.filter((n) => n.getString("recipient") === pat.id && n.getString("kind") === "assigned").length;
+
+  // daily at 18:00: nothing now, then at six
+  const a = rt.create("assignments", doc, { patient: pat.id, clinician: doc.id, instrument: phq.id, repeat: "daily", schedule: { times: ["18:00"], unit: "day" } });
+  assert.equal(a.status, 200, JSON.stringify(a));
+  assert.equal(a.record.getString("repeat"), "daily");
+  assert.equal(Date.parse(a.record.getString("availableFrom").replace(" ", "T")), sast("2026-10-14", "18:00"));
+  assert.equal(told(), 0, "not before its time");
+  assert.equal(rt.create("assignments", doc, { patient: pat.id, clinician: doc.id, instrument: phq.id, schedule: { times: [] } }).status, 400);
+  rt.crons.steady_reminders();
+  assert.equal(told(), 0);
+  rt.tick(6 * HOUR + MIN);
+  rt.crons.steady_reminders();
+  assert.equal(told(), 1, "at 18:00 where they are");
+  rt.crons.steady_reminders();
+  assert.equal(told(), 1, "once");
+  // the morning nudge leaves it alone
+  rt.crons.steady_due_today();
+  assert.equal(told(), 1);
+  // answered at 18:30: the next one tomorrow at 18:00, on the same schedule
+  rt.tick(29 * MIN);
+  const answers = { phq9_1: 1, phq9_2: 1, phq9_3: 1, phq9_4: 1, phq9_5: 1, phq9_6: 1, phq9_7: 1, phq9_8: 1, phq9_9: 0 };
+  assert.equal(rt.call("POST", `/api/steady/assignments/${a.record.id}/complete`, { auth: pat, body: { answers } }).status, 200);
+  const next = rt.store.assignments.find((r) => r.getString("status") === "pending" && r.getString("patient") === pat.id);
+  assert.equal(Date.parse(next.getString("availableFrom").replace(" ", "T")), sast("2026-10-15", "18:00"));
+  assert.deepEqual(JSON.parse(next.getString("schedule")).times, ["18:00"]);
+
+  // a custom one: twice a day, every second day
+  const c = rt.create("assignments", doc, { patient: pat.id, clinician: doc.id, instrument: phq.id, schedule: { times: ["20:00", "08:00"], unit: "day", every: 2 } });
+  assert.equal(c.record.getString("repeat"), "custom");
+  // the clinician changes when it comes: Mondays at 07:30
+  const ch = rt.call("POST", `/api/steady/assignments/${c.record.id}/schedule`, { auth: doc, body: { schedule: { times: ["07:30"], unit: "week", days: [1] } } });
+  assert.equal(ch.status, 200);
+  assert.equal(ch.data.repeat, "custom");
+  assert.equal(ch.data.availableFrom, sast("2026-10-19", "07:30"));
+  assert.ok(rt.store.auditlog.some((r) => r.getString("action") === "assignment.schedule" && /every week on Monday at 07:30/.test(r.getString("target"))));
+  assert.equal(rt.call("POST", `/api/steady/assignments/${c.record.id}/schedule`, { auth: other, body: { schedule: null } }).status, 404);
+  // and back to "now"
+  const now = rt.call("POST", `/api/steady/assignments/${c.record.id}/schedule`, { auth: doc, body: { schedule: null } });
+  assert.equal(now.data.availableFrom, null);
+  assert.equal(now.data.repeat, "once");
+  // once, at a time already past: there now
+  const before = told();
+  const o = rt.create("assignments", doc, { patient: pat.id, clinician: doc.id, instrument: phq.id, schedule: { times: ["06:00"], unit: "once" } });
+  assert.equal(o.record.getString("availableFrom"), "");
+  assert.equal(told(), before + 1);
+});
+
+test("medication reminders (1.5): set by the clinician, pushed at each time, confirmed if asked, in the export", () => {
+  const rt = makeRuntime({ env: ENV });
+  const MIN = 60000, HOUR = 60 * MIN;
+  const sast = (day, hm) => Date.parse(day + "T" + hm + ":00+02:00");
+  const doc = rt.makeUser({ name: "Dr Doc", role: "clinician", active: true, email: "d@x.test" });
+  const other = rt.makeUser({ name: "Dr Other", role: "clinician", active: true, email: "o@x.test" });
+  const pat = rt.makeUser({ name: "Pat", role: "patient", clinician: doc.id, active: true, email: "p@x.test", tzOffset: 120, idNumber: ID_P, idKind: "sa" });
+  rt.makeRecord("devices", { user: pat.id, platform: "android", provider: "fcm", token: "pat-token" });
+  const pushed = () => rt.pushes.filter((x) => x.targets.some((t) => t.token === "pat-token")).length;
+  const add = (who, body) => rt.call("POST", `/api/steady/patients/${pat.id}/medications`, { auth: who, body });
+  const mine = () => rt.call("GET", "/api/steady/me/medications", { auth: pat }).data;
+
+  // set at 12:00 their time: twice a day, asking them to confirm
+  const body = { name: "Epilim", dose: "500 mg, 1 tablet", instructions: "With breakfast or supper", schedule: { times: ["08:00", "21:00"], unit: "day" }, confirm: true };
+  assert.equal(add(other, body).status, 404);
+  assert.equal(add(pat, body).status, 403);
+  assert.equal(add(doc, { ...body, name: " " }).status, 400);
+  const m = add(doc, body);
+  assert.equal(m.status, 200, JSON.stringify(m));
+  assert.equal(m.data.words, "every day at 08:00 and 21:00");
+  assert.equal(m.data.next, sast("2026-10-14", "21:00"), "08:00 had passed when it was set");
+  assert.ok(rt.store.auditlog.some((r) => r.getString("action") === "medication.create" && /Epilim, every day at 08:00 and 21:00, confirmed/.test(r.getString("target"))));
+  // the patient's day: just tonight
+  let day = mine();
+  assert.deepEqual(day.items.map((i) => [i.name, i.at, i.status]), [["Epilim", sast("2026-10-14", "21:00"), "later"]]);
+  assert.equal(day.medicines[0].dose, "500 mg, 1 tablet");
+  rt.crons.steady_reminders();
+  assert.equal(pushed(), 0);
+  // at 21:00, a push; they say they took it
+  rt.tick(9 * HOUR);
+  rt.crons.steady_reminders();
+  assert.equal(pushed(), 1);
+  rt.crons.steady_reminders();
+  assert.equal(pushed(), 1, "once");
+  day = mine();
+  assert.equal(day.items[0].status, "due");
+  assert.equal(day.items[0].canAnswer, true);
+  const ans = rt.call("POST", "/api/steady/me/medications", { auth: pat, body: { medication: m.data.id, at: sast("2026-10-14", "21:00"), taken: true } });
+  assert.equal(ans.status, 200, JSON.stringify(ans));
+  assert.equal(ans.data.items[0].status, "taken");
+  assert.ok(rt.store.auditlog.some((r) => r.getString("action") === "medication.taken" && r.getString("actor") === pat.id));
+  // a time that isn't one of the medicine's isn't answered
+  assert.equal(rt.call("POST", "/api/steady/me/medications", { auth: pat, body: { medication: m.data.id, at: sast("2026-10-14", "20:00"), taken: true } }).status, 400);
+  // next morning they take it at 07:40, before the reminder: no reminder then
+  rt.tick(10 * HOUR + 40 * MIN);
+  assert.equal(rt.call("POST", "/api/steady/me/medications", { auth: pat, body: { medication: m.data.id, at: sast("2026-10-15", "08:00"), taken: false } }).status, 200);
+  rt.tick(21 * MIN);
+  rt.crons.steady_reminders();
+  assert.equal(pushed(), 1, "already answered");
+  // the clinician sees how often it was taken
+  const view = rt.call("GET", `/api/steady/patients/${pat.id}/medications`, { auth: doc }).data.medications[0];
+  assert.deepEqual(view.adherence, { days: 14, reminded: 2, taken: 1, notTaken: 1, noAnswer: 0 });
+  // a colleague it's shared with sees them too; someone else doesn't
+  assert.equal(rt.call("GET", `/api/steady/patients/${pat.id}/medications`, { auth: other }).status, 404);
+
+  // without asking to confirm: reminded, and nothing to answer
+  const quiet = add(doc, { name: "Lithium", dose: "400 mg", schedule: { times: ["22:00"], unit: "day" } });
+  rt.tick(14 * HOUR);
+  rt.crons.steady_reminders();
+  assert.equal(pushed(), 2);
+  assert.equal(mine().items.find((i) => i.name === "Lithium").status, "reminded");
+  assert.equal(rt.call("POST", "/api/steady/me/medications", { auth: pat, body: { medication: quiet.data.id, at: sast("2026-10-15", "22:00"), taken: true } }).status, 400);
+
+  // in the export, with each reminder and answer
+  const ex = rt.call("GET", `/api/steady/patients/${pat.id}/export`, { auth: doc, query: { lock: "1", from: "2026-10-01", to: "2026-10-31" } });
+  const meds = ex.data.patients[0].medications;
+  assert.deepEqual(meds.map((x) => x.name), ["Epilim", "Lithium"]);
+  assert.deepEqual(meds[0].log.map((l) => l.status), ["taken", "not-taken", "due"], "the 15th's 21:00 is still unanswered");
+  assert.equal(meds[0].schedule, "every day at 08:00 and 21:00");
+
+  // changed, then stopped: no more reminders
+  const up = rt.call("POST", `/api/steady/patients/${pat.id}/medications/${m.data.id}`, { auth: doc, body: { action: "update", ...body, dose: "750 mg" } });
+  assert.equal(up.data.dose, "750 mg");
+  assert.equal(rt.call("POST", `/api/steady/patients/${pat.id}/medications/${m.data.id}`, { auth: doc, body: { action: "stop" } }).data.status, "stopped");
+  assert.equal(rt.call("POST", `/api/steady/patients/${pat.id}/medications/${quiet.data.id}`, { auth: doc, body: { action: "stop" } }).data.status, "stopped");
+  const n = pushed();
+  rt.tick(24 * HOUR);
+  rt.crons.steady_reminders();
+  assert.equal(pushed(), n);
+  assert.equal(mine().items.length, 0);
 });

@@ -18,7 +18,7 @@ void main() {
     final headings = blocks.where((b) => b.kind == AgreementBlockKind.heading).map((b) => b.text).toList();
     expect(headings.first, '1. The parties');
     expect(headings.last, "Schedule: the Practice's details");
-    expect(headings.where((h) => RegExp(r'^\d+\. ').hasMatch(h)).length, 21);
+    expect(headings.where((h) => RegExp(r'^\d+\. ').hasMatch(h)).length, 22);
     expect(blocks.where((b) => b.kind == AgreementBlockKind.item), isNotEmpty);
     // nothing of the markup is left in what's shown
     for (final b in blocks) {

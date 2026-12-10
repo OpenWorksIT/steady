@@ -662,18 +662,21 @@ routerAdd("GET", "/api/steady/patients/{id}/export", (e) => {
   const s = require(`${__hooks}/lib/server.js`);
   const r = require(`${__hooks}/lib/records.js`);
   s.requireRole(e, "clinician");
-  const p = s.ownPatient($app, e.auth.id, e.request.pathValue("id"));
+  // anyone who can see the patient: their own clinician, or a colleague it's shared with
+  const seen = s.viewablePatient($app, e.auth.id, e.request.pathValue("id"));
+  const p = seen.patient;
   s.requireExportLock(e);
   // every file opens with the patient's ID number (or, for AI note-taking, needs it on file)
   if (!p.getString("idNumber")) {
-    const why = "Add " + s.displayName(p) + "'s ID number first (Patient settings > ID number): every export opens with it.";
+    const why = seen.own ? "Add " + s.displayName(p) + "'s ID number first (Patient settings > ID number): every export opens with it."
+      : s.displayName(p) + "'s own clinician needs to add their ID number first (Patient settings > ID number): every export opens with it.";
     throw new ApiError(409, why, { export: new ValidationError("id-number-needed", why) });
   }
   require(`${__hooks}/lib/devices.js`).requireConfirmed(e, "an export");
   const q = e.requestInfo().query || {};
   const joined = s.toMs(p, "created");
   const span = r.range(q, 3660, Math.ceil((s.nowMs() - joined) / s.core.DAY) + 1);
-  const rec = r.patientRecord($app, p, span[0], span[1], { answers: true, radr: true, clinical: true });
+  const rec = r.patientRecord($app, p, span[0], span[1], { answers: true, radr: true, clinical: true, heidiKey: e.auth.id });
   s.audit($app, e, "patient.export", "user:" + p.id + " " + rec.from.slice(0, 10) + ".." + rec.to.slice(0, 10), p.id, true);
   return e.json(200, {
     practice: require(`${__hooks}/lib/brand.js`).current().name,
@@ -689,9 +692,8 @@ routerAdd("GET", "/api/steady/patients/{id}/export", (e) => {
 routerAdd("GET", "/api/steady/patients/{id}/heidi-export", (e) => {
   const s = require(`${__hooks}/lib/server.js`);
   s.requireRole(e, "clinician");
-  const p = s.ownPatient($app, e.auth.id, e.request.pathValue("id"));
-  const prev = s.readJson(p, "lastHeidiExport");
-  return e.json(200, { last: prev && typeof prev === "object" ? prev : null, radr: require(`${__hooks}/lib/radr.js`).VERSION });
+  const p = s.viewablePatient($app, e.auth.id, e.request.pathValue("id")).patient;
+  return e.json(200, { last: require(`${__hooks}/lib/heidi.js`).get(p, e.auth.id), radr: require(`${__hooks}/lib/radr.js`).VERSION });
 }, $apis.requireAuth());
 
 // After a Heidi-ready export is saved: remember what it covered, so the next one can carry on
@@ -700,17 +702,12 @@ routerAdd("GET", "/api/steady/patients/{id}/heidi-export", (e) => {
 routerAdd("POST", "/api/steady/patients/{id}/heidi-export", (e) => {
   const s = require(`${__hooks}/lib/server.js`);
   s.requireRole(e, "clinician");
-  const p = s.ownPatient($app, e.auth.id, e.request.pathValue("id"));
+  const H = require(`${__hooks}/lib/heidi.js`);
+  const p = s.viewablePatient($app, e.auth.id, e.request.pathValue("id")).patient;
   const b = s.body(e);
-  const day = /^\d{4}-\d{2}-\d{2}$/;
-  if (!day.test(String(b.from || "")) || !day.test(String(b.to || "")) || b.from > b.to) throw s.badRequest("from and to are dates like 2026-10-01.");
-  const kind = b.kind === "all" ? "all" : "since";
-  const prev = s.readJson(p, "lastHeidiExport");
-  const part = kind === "since" && prev && prev.part ? prev.part + 1 : 1;
-  const mark = { at: s.nowMs(), from: String(b.from), to: String(b.to), part: part, by: e.auth.getString("name"), radr: require(`${__hooks}/lib/radr.js`).VERSION };
-  p.set("lastHeidiExport", mark);
-  $app.unsafeWithoutHooks().save(p);
-  s.audit($app, e, "patient.export.heidi", "user:" + p.id + " " + mark.from + ".." + mark.to + " part:" + part, p.id, true);
+  const mark = H.next(H.get(p, e.auth.id), H.check(b), b.from, b.to, e.auth.getString("name"));
+  H.set($app, p, e.auth.id, mark);
+  s.audit($app, e, "patient.export.heidi", "user:" + p.id + " " + mark.from + ".." + mark.to + " part:" + mark.part, p.id, true);
   return e.json(200, mark);
 }, $apis.requireAuth());
 

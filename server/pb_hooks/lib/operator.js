@@ -12,8 +12,8 @@
  * Keep to ES2015 for goja; use PocketBase globals only inside functions.
  */
 
-var VERSION = "1.1";
-var TEXT_SHA256 = "7f93ed276cbbfc92fd6f844b728fa071d8ca4b3e8cd1b5999e5f4b2942331319";
+var VERSION = "1.2";
+var TEXT_SHA256 = "a2fd3a3d501add32e3d74cd2fb66c2ef7e5e211cbb64415314efc01156e0382f";
 
 /** Blanks still to be filled in, in the text: "[To complete: ...]". */
 var BLANK = /\[To complete:/;

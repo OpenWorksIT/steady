@@ -6,7 +6,7 @@
 
 # Operator agreement for Steady
 
-Version 1.1, November 2026
+Version 1.2, December 2026
 
 This agreement is between OpenWorks IT (Pty) Ltd ("OpenWorks") and the practice whose details are recorded in the Schedule when this agreement is signed ("the Practice"). It is the written contract that section 21 of the Protection of Personal Information Act 4 of 2013 ("POPIA") requires between a responsible party and its operator.
 
@@ -39,8 +39,9 @@ This agreement is between OpenWorks IT (Pty) Ltd ("OpenWorks") and the practice 
 - maintaining it: operating-system and security updates, watching its health, and fixing problems;
 - updating Steady to new releases;
 - support for the Practice's staff, including setting up staff accounts, resetting staff passwords and restoring locked accounts;
-- nightly encrypted backups, and restoring from them when needed; and
-- sending Steady's account emails and push notifications for the Server.
+- nightly encrypted backups, and restoring from them when needed;
+- sending Steady's account emails and push notifications for the Server; and
+- when the Practice asks, connecting the Server to other practices' servers in Steady's network (clause 14).
 
 3.3 OpenWorks does not provide clinical services, does not monitor what patients send, and does not decide what personal information the Practice collects or why. The Practice decides that, including in the consent statement it gives patients.
 
@@ -168,73 +169,93 @@ This agreement is between OpenWorks IT (Pty) Ltd ("OpenWorks") and the practice 
 
 13.3 The Practice and its clinicians are responsible for clinical decisions and for how they use what Steady shows. Steady is not monitored around the clock and is not an emergency service.
 
-## 14. When this agreement ends
+## 14. Patients shared between practices
 
-14.1 Before the end date, or within 30 days after it if the Practice asks, OpenWorks gives the Practice a complete copy of the Server's data (its database and files, including the access log), in a form another Steady server can restore, and helps move it if the Practice wants Steady hosted elsewhere. Steady is free software, so the Practice can keep using it with another host.
+14.1 Steady lets practices whose servers are in Steady's network share patients with each other. OpenWorks connects the Server to that network only when the Practice asks. OpenWorks only introduces the servers to each other: patient information goes directly between them, never through OpenWorks, and OpenWorks does not decide what is shared, with whom or why.
 
-14.2 Then OpenWorks deletes all Practice Information from the Server and its other systems, lets the backups expire within 30 days, and confirms in writing when it is done. It keeps nothing unless a law requires it to, and then only what that law requires, kept confidential under clause 5.
+14.2 Sharing is done by the practices that share. A clinician at another practice sees a patient's Steady only after finding them by their exact ID number and the patient saying yes in the app, for that clinician; the patient can stop it at any time. The Practice shares, and uses what is shared with it, only for the patient's care and the monitoring of their health, as it shares health information with other healthcare practitioners in its ordinary practice.
 
-## 15. Audits and information
+14.3 The practice whose server holds a patient's Steady (their home practice) stays the responsible party for it. A practice whose clinician sees a patient's Steady, exports it or acts on it is responsible for what it does with it, including the copy it exports into its own clinical record (clause 13 applies to that copy).
 
-15.1 On request, OpenWorks gives the Practice the information it reasonably needs to show that this agreement and POPIA are complied with, such as a description of the safeguards, the results of OpenWorks' security check of the Server, the current list of Sub-operators, and who at OpenWorks has access to the Server.
+14.4 The Practice decides, as for any patient it treats, who may agree to sharing for themselves, including patients under 18, and whether the consent it has is enough. Steady records each patient's answer.
 
-15.2 The Practice may audit OpenWorks' compliance with this agreement, itself or through an independent auditor bound by confidentiality, on 10 business days' written notice, and no more than once a year unless a Security Compromise has happened. Each party pays its own costs. No audit may give anyone access to other practices' information.
+14.5 For each patient Steady treats one clinician as the primary clinician: the clinician with sending access, who sends questionnaires and exercises and sets reminders. That clinician is the patient's primary caregiver as far as Steady is concerned, and acting on what the patient sends in Steady is theirs. Primary care moves only when the primary clinician hands it over.
 
-15.3 Steady's source code is public, so anyone can check how it handles information.
+14.6 Another practice in the network may ask to move a patient's Steady to its server, for example when the patient's care moves there or the Practice leaves Steady. It moves only when the Practice (the patient's own clinician or a master clinician) and the patient have both agreed in Steady. The other practice's server then holds the patient's Steady, and that practice is its responsible party.
 
-## 16. Information Officer
+14.7 Steady's information is not a clinical record until a clinician exports it into one (clause 13). Before a moved patient's Steady is removed from the Server, a clinician of the Practice signs in Steady that the Practice has exported into its clinical record what the law requires it to keep. Only then does the Server delete it; the signed statement and the access log stay.
 
-16.1 The Practice's Information Officer is the master clinician who signs this agreement, unless the Practice names someone else in the Schedule.
+14.8 Every search, look, export and move is recorded in the access log of each practice involved.
 
-16.2 The Practice makes sure its Information Officer is properly appointed under POPIA and the Promotion of Access to Information Act 2 of 2000 and registered with the Information Regulator, and tells OpenWorks in writing when its Information Officer or their contact details change. The Practice can record a change by signing this agreement again in Steady with the new details.
+14.9 OpenWorks is not a party to what practices agree between themselves about patients they share or move, and is not responsible for it.
 
-16.3 OpenWorks sends notices under this agreement to the Practice's Information Officer and the Practice's contact in the Schedule.
+## 15. When this agreement ends
 
-## 17. Term and ending
+15.1 Before the end date, or within 30 days after it if the Practice asks, OpenWorks gives the Practice a complete copy of the Server's data (its database and files, including the access log), in a form another Steady server can restore, and helps move it if the Practice wants Steady hosted elsewhere. Steady is free software, so the Practice can keep using it with another host.
 
-17.1 This agreement starts when the Practice signs it, and lasts as long as OpenWorks processes Practice Information for the Practice.
+15.2 Then OpenWorks deletes all Practice Information from the Server and its other systems, lets the backups expire within 30 days, and confirms in writing when it is done. It keeps nothing unless a law requires it to, and then only what that law requires, kept confidential under clause 5.
 
-17.2 Either party may end the Service, and with it this agreement, by giving the other 30 days' written notice.
+## 16. Audits and information
 
-17.3 Either party may end it immediately by written notice if the other materially breaches it and does not put the breach right within 14 days of being asked to in writing.
+16.1 On request, OpenWorks gives the Practice the information it reasonably needs to show that this agreement and POPIA are complied with, such as a description of the safeguards, the results of OpenWorks' security check of the Server, the current list of Sub-operators, and who at OpenWorks has access to the Server.
 
-17.4 Clauses 5, 9, 12, 14, 18 and 21 continue after this agreement ends, for as long as they are relevant.
+16.2 The Practice may audit OpenWorks' compliance with this agreement, itself or through an independent auditor bound by confidentiality, on 10 business days' written notice, and no more than once a year unless a Security Compromise has happened. Each party pays its own costs. No audit may give anyone access to other practices' information.
 
-## 18. Liability
+16.3 Steady's source code is public, so anyone can check how it handles information.
 
-18.1 Each party is liable to the other for loss caused by its breach of this agreement, as South African law provides.
+## 17. Information Officer
 
-18.2 Nothing in this agreement limits or excludes liability for fraud, wilful misconduct or gross negligence, or any liability that the law does not allow to be limited or excluded.
+17.1 The Practice's Information Officer is the master clinician who signs this agreement, unless the Practice names someone else in the Schedule.
 
-## 19. New versions of this agreement
+17.2 The Practice makes sure its Information Officer is properly appointed under POPIA and the Promotion of Access to Information Act 2 of 2000 and registered with the Information Regulator, and tells OpenWorks in writing when its Information Officer or their contact details change. The Practice can record a change by signing this agreement again in Steady with the new details.
 
-19.1 OpenWorks may offer a new version of this agreement, for example when a Sub-operator changes. It is shown to the master clinician in Steady and takes effect when the Practice signs it there. Until then, the version the Practice last signed applies.
+17.3 OpenWorks sends notices under this agreement to the Practice's Information Officer and the Practice's contact in the Schedule.
 
-19.2 Any other change to this agreement must be in writing and signed by both parties.
+## 18. Term and ending
 
-## 20. Signing electronically
+18.1 This agreement starts when the Practice signs it, and lasts as long as OpenWorks processes Practice Information for the Practice.
 
-20.1 The Practice signs this agreement in Steady. Its authorised representative confirms it is them (with their phone's screen lock or an authenticator code), types their full name as their signature, confirms they are authorised to sign for the Practice, and taps Sign.
+18.2 Either party may end the Service, and with it this agreement, by giving the other 30 days' written notice.
 
-20.2 The parties agree that this is an electronic signature for the purposes of section 13 of the Electronic Communications and Transactions Act 25 of 2002, with the same effect as a handwritten signature.
+18.3 Either party may end it immediately by written notice if the other materially breaches it and does not put the breach right within 14 days of being asked to in writing.
 
-20.3 Steady keeps a record of each signature that can't be changed through the app: the version of this agreement, its full text and that text's SHA-256 fingerprint, the details in the Schedule, the signer's account, name and email, and the time, internet address and app used. That record is evidence of this agreement and its terms.
+18.4 Clauses 5, 9, 12, 14, 18 and 21 continue after this agreement ends, for as long as they are relevant.
 
-20.4 OpenWorks makes this agreement available in Steady and is bound by it when the Practice signs. Signed for OpenWorks by Tiaan van der Merwe, Principal Engineer and Director, who is authorised to do so.
+## 19. Liability
 
-20.5 The master clinician, the practice administrator and OpenWorks can open the signed agreement in Steady at any time and download it as a PDF.
+19.1 Each party is liable to the other for loss caused by its breach of this agreement, as South African law provides.
 
-## 21. General
+19.2 Nothing in this agreement limits or excludes liability for fraud, wilful misconduct or gross negligence, or any liability that the law does not allow to be limited or excluded.
 
-21.1 South African law governs this agreement.
+## 20. New versions of this agreement
 
-21.2 If this agreement conflicts with any other terms between the parties about Practice Information, this agreement applies.
+20.1 OpenWorks may offer a new version of this agreement, for example when a Sub-operator changes. It is shown to the master clinician in Steady and takes effect when the Practice signs it there. Until then, the version the Practice last signed applies.
 
-21.3 If any part of this agreement is found to be invalid, the rest still applies.
+20.2 Any other change to this agreement must be in writing and signed by both parties.
 
-21.4 Notices are given by email to the addresses in clause 1.1 and in the Schedule. A notice under clause 9 is also given by phone.
+## 21. Signing electronically
 
-21.5 A delay or a concession by either party does not waive its rights.
+21.1 The Practice signs this agreement in Steady. Its authorised representative confirms it is them (with their phone's screen lock or an authenticator code), types their full name as their signature, confirms they are authorised to sign for the Practice, and taps Sign.
+
+21.2 The parties agree that this is an electronic signature for the purposes of section 13 of the Electronic Communications and Transactions Act 25 of 2002, with the same effect as a handwritten signature.
+
+21.3 Steady keeps a record of each signature that can't be changed through the app: the version of this agreement, its full text and that text's SHA-256 fingerprint, the details in the Schedule, the signer's account, name and email, and the time, internet address and app used. That record is evidence of this agreement and its terms.
+
+21.4 OpenWorks makes this agreement available in Steady and is bound by it when the Practice signs. Signed for OpenWorks by Tiaan van der Merwe, Principal Engineer and Director, who is authorised to do so.
+
+21.5 The master clinician, the practice administrator and OpenWorks can open the signed agreement in Steady at any time and download it as a PDF.
+
+## 22. General
+
+22.1 South African law governs this agreement.
+
+22.2 If this agreement conflicts with any other terms between the parties about Practice Information, this agreement applies.
+
+22.3 If any part of this agreement is found to be invalid, the rest still applies.
+
+22.4 Notices are given by email to the addresses in clause 1.1 and in the Schedule. A notice under clause 9 is also given by phone.
+
+22.5 A delay or a concession by either party does not waive its rights.
 
 ## Schedule: the Practice's details
 
@@ -255,7 +276,9 @@ Versions: 1.0 (November 2026, first signed); 1.1 (25 November 2026, Steady 1.3.0
 street address taken out of clause 1.1 (the email, phone and WhatsApp stay, and clause 21.4 gives
 notices by email), "clinician" for "psychologist", as Steady is for everyone in mental
 healthcare, and OpenWorks' signatory as Principal Engineer and Director. Each master clinician
-signs 1.1 again; their 1.0 signature stays on record.
+signs 1.1 again; their 1.0 signature stays on record. 1.2 (December 2026, Steady 1.5): clause 14,
+patients shared and moved between practices, and connecting the Server to Steady's network in
+clause 3.2; clauses 14 to 21 became 15 to 22. Each master clinician signs 1.2 again.
 
 ### How it is signed and kept
 
@@ -304,7 +327,16 @@ are this agreement's.
 
 ### Points for the attorney
 
-- **Liability (clause 18)** is deliberately neutral: no cap, no exclusions, no indemnities.
+- **Sharing and moving between practices (clause 14)**: written to OpenWorks' decisions of
+  10 December 2026 (docs/SHARING.md, "Decided"): the practices that share do the sharing, for the
+  patient's care, under their own professional rules; the home practice stays responsible for the
+  patient's Steady; the clinician with sending access is the primary caregiver as far as Steady is
+  concerned; a move needs the practice's and the patient's yes, and a signed statement before the
+  patient's Steady is removed. For the attorney: whether a practice can rely on this agreement
+  with OpenWorks for what it owes other practices, or whether practices sharing need terms between
+  themselves (14.3, 14.9); and the purpose of the ID number at collection (POPIA section 57(1)(a)),
+  which the privacy notice now states.
+- **Liability (clause 19)** is deliberately neutral: no cap, no exclusions, no indemnities.
   Decide what OpenWorks offers and whether it carries professional indemnity or cyber insurance.
 - **Sub-operators (clause 7.3)**: Apple, Google, GitHub and the mail host contract on their
   own standard terms, which OpenWorks can't change. Check that clause 7.3 is enough for section
@@ -313,20 +345,20 @@ are this agreement's.
   Google outside South Africa. Confirm which ground in section 72(1) the practice relies on (the
   patient's consent in the practice's consent statement, or that it is needed for the service
   the patient asked for), and whether a device token is personal information at all.
-- **Information Officer (clause 16)**: under POPIA the Information Officer of a private body is
+- **Information Officer (clause 17)**: under POPIA the Information Officer of a private body is
   its head (as PAIA defines it), or a person the head duly authorises. The master clinician is
   the default here because the owner asked for it; check the wording for a practice where the
   master clinician isn't the head (for example a partnership or a company), and whether the
   practice must also designate deputies.
-- **Electronic signature (clause 20)**: the practice signs by typed name, a tick and "confirm it's
+- **Electronic signature (clause 21)**: the practice signs by typed name, a tick and "confirm it's
   you". Confirm that POPIA's "written contract" doesn't call for an advanced electronic signature
-  under ECTA section 13(1), and that OpenWorks' side is properly executed by clause 20.4
+  under ECTA section 13(1), and that OpenWorks' side is properly executed by clause 21.4
   (acceptance by making it available) rather than a separate signature.
 - **Breach notice (clause 9.1)**: section 21(2) says "immediately"; "within 24 hours" is the
   outside limit the owner chose. Check it doesn't read as permission to wait.
-- **Term and notice (clause 17)**: the 30-day notice and the 14 days to put a breach right are
+- **Term and notice (clause 18)**: the 30-day notice and the 14 days to put a breach right are
   placeholders.
-- **New versions (clause 19.1)**: the app asks the master clinician to sign each new version
+- **New versions (clause 20.1)**: the app asks the master clinician to sign each new version
   before they can go on. Check that this is a fair way to agree changes, and what applies if
   a practice doesn't sign.
 - **Security measures (clause 6.2)**: these are what Steady does now, from its documentation.

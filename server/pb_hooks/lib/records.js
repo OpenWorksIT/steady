@@ -29,7 +29,7 @@ function range(q, maxDays, defaultDays) {
  * opts.notes: include the patient's own words.
  * opts.clinical: the clinician's own exports: their notes for the period, whether each flag
  *   was marked as reviewed, the methods used, where things stood just before the period, and
- *   the last Heidi export (for "since the last export").
+ *   the last Heidi export (for "since the last export"; opts.heidiKey: whose, lib/heidi.js).
  */
 function patientRecord(app, p, fromMs, toMs, opts) {
   opts = opts || {};
@@ -38,6 +38,8 @@ function patientRecord(app, p, fromMs, toMs, opts) {
   var cks = app.findRecordsByFilter("checkins", "patient = {:p} && created >= {:a} && created <= {:b}", "created", 20000, 0, { p: p.id, a: a, b: b });
   var asg = app.findRecordsByFilter("assignments", "patient = {:p} && status = 'done' && completedAt >= {:a} && completedAt <= {:b}", "completedAt", 20000, 0, { p: p.id, a: a, b: b });
   var pending = app.findRecordsByFilter("assignments", "patient = {:p} && status = 'pending'", "", 1000, 0, { p: p.id }).length;
+  // medication reminders in the period, each reminder and answer (1.5)
+  var medications = require(__hooks + "/lib/meds.js").forRecord(app, p, fromMs, toMs);
 
   var checkins = cks.slice().sort(function (x, y) { return s.answeredMs(x) - s.answeredMs(y); }).map(function (r) {
     var row = { at: iso(s.answeredMs(r)), mood: r.getInt("mood"), anxiety: r.getInt("anxiety"), sleep: r.getInt("sleep"), energy: r.getInt("energy") };
@@ -119,6 +121,7 @@ function patientRecord(app, p, fromMs, toMs, opts) {
     from: iso(fromMs),
     to: iso(toMs),
     checkins: checkins,
+    medications: medications,
     assessments: assessments,
     exercises: exercises,
     flags: flags,
@@ -153,8 +156,8 @@ function patientRecord(app, p, fromMs, toMs, opts) {
         before[key] = { at: iso(s.toMs(r, "completedAt")), key: key, name: i.rec.getString("name"), total: sc.total === undefined ? null : sc.total, max: sc.max === undefined ? null : sc.max, band: sc.band || "" };
       });
     out.before = { assessments: Object.keys(before).map(function (k) { return before[k]; }) };
-    var heidi = s.readJson(p, "lastHeidiExport");
-    out.lastHeidiExport = heidi && typeof heidi === "object" ? heidi : null;
+    // this clinician's own "since the last export" (opts.heidiKey: lib/heidi.js)
+    out.lastHeidiExport = require(__hooks + "/lib/heidi.js").get(p, opts.heidiKey || p.getString("clinician"));
     var dist = require(__hooks + "/lib/dist.js").appInfo(s.publicDir());
     out.methods = {
       radr: require(__hooks + "/lib/radr.js").VERSION,
