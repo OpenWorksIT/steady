@@ -1,0 +1,32 @@
+# Temporary: renders the invite page to PNG and commits it to this scratch branch for a look.
+name: Preview invite page
+on:
+  push:
+    branches: [scratch/invite-preview]
+    paths: [".github/workflows/preview-handout.yml", "app/**"]
+permissions:
+  contents: write
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: 3.47.9
+          cache: true
+      - name: render
+        working-directory: app
+        run: |
+          flutter pub get
+          STEADY_HANDOUT_SAMPLES=/tmp/h flutter test test/invite_test.dart || true
+          sudo apt-get install -y -qq poppler-utils >/dev/null
+          for f in /tmp/h/*.pdf; do pdfinfo "$f" | grep Pages; pdftoppm -r 110 -png "$f" "${f%.pdf}"; pdftotext -layout "$f" "${f%.pdf}.txt"; done
+          mkdir -p ../preview && cp /tmp/h/* ../preview/
+      - name: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add preview
+          git commit -q -m "preview" && git push -q origin HEAD:scratch/invite-preview
