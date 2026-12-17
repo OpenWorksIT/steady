@@ -25,6 +25,7 @@ const _accent = PdfColor.fromInt(0xFFB0690C);
 
 const _body = pw.TextStyle(fontSize: 9.8, color: _ink, lineSpacing: 2.2);
 const _small = pw.TextStyle(fontSize: 8, color: _ink2, lineSpacing: 1.6);
+const _line9 = pw.TextStyle(fontSize: 9, color: _ink);
 
 /// What goes on the handout.
 class InviteSheet {
@@ -100,44 +101,46 @@ Future<pw.Document> inviteSheetDocument(InviteSheet s) async {
     ),
     build: (_) => [
       _header(logo, practice),
-      pw.SizedBox(height: 18),
-      pw.Text('Steady', style: pw.TextStyle(fontSize: 28, fontWeight: pw.FontWeight.bold, color: _brand)),
+      pw.SizedBox(height: 14),
+      pw.Text('Steady', style: pw.TextStyle(fontSize: 26, fontWeight: pw.FontWeight.bold, color: _brand)),
       pw.SizedBox(height: 2),
       pw.Text('Check-ins between your sessions', style: const pw.TextStyle(fontSize: 13, color: _ink2)),
-      pw.SizedBox(height: 12),
+      pw.SizedBox(height: 10),
       pw.Text(
-        '${s.clinician.trim().isEmpty ? practice : '${s.clinician.trim()} at $practice'} has invited you to use Steady. '
+        '${_capital(s.clinician.trim().isEmpty ? practice : '${s.clinician.trim()} at $practice')} has invited you to use Steady. '
         'There\'s no rush: keep this page, think it over, and join when you\'re ready. Joining is your choice.',
-        style: const pw.TextStyle(fontSize: 11.5, color: _ink, lineSpacing: 3),
+        style: const pw.TextStyle(fontSize: 11, color: _ink, lineSpacing: 2.5),
       ),
-      pw.SizedBox(height: 16),
+      pw.SizedBox(height: 14),
       pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
         pw.Expanded(
           child: _section('What it\'s like', const [
-            'Check in when it suits you: four ratings from 1 to 5 (mood, anxiety, sleep and energy), and a note if you\'d like to add one.',
-            'Answer questionnaires and do exercises your clinician sends you.',
-            'Reminders, if your clinician sets them up: to check in, or to take your medication.',
-            'If you like, a daily summary from your watch: sleep, heart rate, steps and blood oxygen. You\'re asked separately, and you can stop it at any time.',
+            'Check in when it suits you: four ratings from 1 to 5 (mood, anxiety, sleep and energy) and a note if you like.',
+            'Questionnaires and exercises your clinician sends you.',
+            'Reminders, if your clinician sets them: to check in, or to take your medication.',
+            'If you like, a daily summary from your watch. You\'re asked first, and you can stop it at any time.',
           ]),
         ),
         pw.SizedBox(width: 24),
         pw.Expanded(
           child: _section('Your information', const [
-            'What you send goes to your clinician, who looks at it alongside your sessions. It\'s kept on the practice\'s own Steady server in South Africa.',
-            'It isn\'t sold or used for advertising. Notifications only ever say “New notification”: never your name or what you wrote.',
-            'Before you join, Steady shows you exactly how your information is used and asks whether you agree.',
-            'You can stop using Steady at any time by telling your clinician.',
+            'What you send goes to your clinician, who looks at it alongside your sessions.',
+            'It stays on the practice\'s own Steady server in South Africa, and isn\'t sold or used for advertising.',
+            'Notifications only ever say “New notification”: never your name or what you wrote.',
+            'Before you join, Steady shows you how your information is used. You can stop at any time.',
           ]),
         ),
       ]),
-      pw.SizedBox(height: 14),
+      pw.SizedBox(height: 10),
       _emergency(s),
-      pw.SizedBox(height: 14),
-      _join(s, practice),
+      pw.SizedBox(height: 12),
+      _join(s),
     ],
   ));
   return doc;
 }
+
+String _capital(String t) => t.isEmpty ? t : t[0].toUpperCase() + t.substring(1);
 
 pw.Widget _header(pw.MemoryImage logo, String practice) => pw.Container(
       padding: const pw.EdgeInsets.only(bottom: 10),
@@ -192,17 +195,21 @@ pw.Widget _emergency(InviteSheet s) => pw.Container(
           style: _body,
         ),
         if (s.crisisLines.isNotEmpty) ...[
-          pw.SizedBox(height: 5),
-          pw.Wrap(spacing: 18, runSpacing: 4, children: [
-            for (final l in s.crisisLines)
-              pw.RichText(
-                text: pw.TextSpan(style: _body, children: [
-                  pw.TextSpan(text: '${l.label} '),
-                  pw.TextSpan(text: l.number, style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                  if (l.hours.isNotEmpty) pw.TextSpan(text: ' (${l.hours})', style: const pw.TextStyle(color: _ink2)),
+          pw.SizedBox(height: 4),
+          pw.Table(
+            columnWidths: const {0: pw.FlexColumnWidth(2.3), 1: pw.FixedColumnWidth(92), 2: pw.FlexColumnWidth(1.5)},
+            children: [
+              for (final l in s.crisisLines)
+                pw.TableRow(children: [
+                  pw.Padding(padding: const pw.EdgeInsets.only(top: 2, right: 8), child: pw.Text(l.label, style: _line9)),
+                  pw.Padding(
+                    padding: const pw.EdgeInsets.only(top: 2, right: 8),
+                    child: pw.Text(l.number, style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: _ink)),
+                  ),
+                  pw.Padding(padding: const pw.EdgeInsets.only(top: 2), child: pw.Text(l.hours, style: _line9.copyWith(color: _ink2))),
                 ]),
-              ),
-          ]),
+            ],
+          ),
         ],
       ]),
     );
@@ -222,7 +229,7 @@ pw.Widget _step(int n, String text) => pw.Padding(
       ]),
     );
 
-pw.Widget _join(InviteSheet s, String practice) => pw.Container(
+pw.Widget _join(InviteSheet s) => pw.Container(
       padding: const pw.EdgeInsets.all(14),
       decoration: pw.BoxDecoration(
         border: pw.Border.all(color: _brand, width: 1.2),
@@ -246,13 +253,13 @@ pw.Widget _join(InviteSheet s, String practice) => pw.Container(
           pw.SizedBox(width: 18),
           pw.Expanded(
             child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-              _step(1, 'Scan this code with your phone\'s camera. It opens Steady on Google Play or the App Store: install it.'),
-              _step(2, 'Open Steady, tap “Scan invite QR code” and scan this code again. Steady connects to $practice by itself.'),
-              _step(3, 'Fill in your name, email address and a password, read how your information is used, and agree.'),
+              _step(1, 'Scan this code with your phone\'s camera, and install Steady from Google Play or the App Store.'),
+              _step(2, 'Open Steady, tap “Scan invite QR code” and scan this code again. Steady connects to your practice by itself.'),
+              _step(3, 'Fill in your name, email address and a password, and agree to how your information is used.'),
               pw.SizedBox(height: 2),
               pw.Text(
-                'Typing it in instead? In Steady, enter the server address ${s.address}, tap “I have an invite code” '
-                'and type the code. On a computer, go to ${s.address} and do the same.',
+                'No camera? In Steady, enter the server address ${s.address}, tap “I have an invite code” and type '
+                'the code. On a computer, go to ${s.address} and do the same.',
                 style: _small,
               ),
             ]),
@@ -260,7 +267,7 @@ pw.Widget _join(InviteSheet s, String practice) => pw.Container(
         ]),
         pw.SizedBox(height: 10),
         pw.Text(
-          'This code is just for you. It works once, until ${longDay(s.expires)}; if it runs out, ask your clinician for a new one.',
+          'This code is just for you. It works once, until ${longDay(s.expires)}. If it runs out, ask your clinician for a new one.',
           style: pw.TextStyle(fontSize: 9.8, fontWeight: pw.FontWeight.bold, color: _ink),
         ),
       ]),

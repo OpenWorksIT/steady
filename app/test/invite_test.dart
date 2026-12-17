@@ -64,22 +64,35 @@ void main() {
       );
       final doc = await inviteSheetDocument(sheet);
       final bytes = await doc.save();
+      _sample('longest.pdf', bytes);
       expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
       expect(doc.document.pdfPageList.pages, hasLength(1));
     });
 
-    test('a practice without a logo or clinician name', () async {
-      final sheet = InviteSheet(practice: 'VR Clinical Psychology', serverUrl: 'https://vr.steadyapp.co.za', code: 'WXYZ-7890', expires: expires);
+    test('a practice without a logo or a clinician\'s name', () async {
+      final sheet = InviteSheet(
+        practice: 'VR Clinical Psychology',
+        serverUrl: 'https://vr.steadyapp.co.za',
+        code: 'WXYZ-7890',
+        expires: expires,
+        crisisNotice: 'This app isn\'t monitored around the clock. If you need help now, call one of these numbers.',
+        crisisLines: [
+          CrisisLine('SADAG Suicide Crisis Line', '0800 567 567', '24 hours, free'),
+          CrisisLine('Emergency services from a mobile', '112', '24 hours'),
+        ],
+      );
       final doc = await inviteSheetDocument(sheet);
       final bytes = await doc.save();
+      _sample('typical.pdf', bytes);
       expect(doc.document.pdfPageList.pages, hasLength(1));
-      // CI reads a sample (STEADY_HANDOUT_SAMPLE) to check its text and that it stays one page
-      final out = Platform.environment['STEADY_HANDOUT_SAMPLE'];
-      if (out != null && out.isNotEmpty) {
-        File(out)
-          ..parent.createSync(recursive: true)
-          ..writeAsBytesSync(bytes);
-      }
     });
   });
+}
+
+/// With STEADY_HANDOUT_SAMPLES set, the pages are written there too, to look at.
+void _sample(String name, List<int> bytes) {
+  final dir = Platform.environment['STEADY_HANDOUT_SAMPLES'];
+  if (dir == null || dir.isEmpty) return;
+  Directory(dir).createSync(recursive: true);
+  File('$dir/$name').writeAsBytesSync(bytes);
 }
