@@ -4,7 +4,7 @@ Patients see a slow, calm version of Steady: no dashboards, no scores. Crisis nu
 
 ## Joining
 
-1. The patient scans your invite QR code. On an Android phone without Steady, the code opens a page with **Download Steady for Android** and the steps to install it; there's also a link to use Steady in the browser instead. On an iPhone, it opens the iPhone app's download link if the practice's server has one, or else Steady in the browser.
+1. The patient scans your invite QR code, on your screen or on the page you gave them to take home. On a phone without Steady, the code opens a page with a button to Steady on Google Play or the App Store and the steps to join; there's also a link to use Steady in the browser instead.
 
    ![The page an Android phone opens from the QR code](images/83-patient-android-join-page.webp)
 
