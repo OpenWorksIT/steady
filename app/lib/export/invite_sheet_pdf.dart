@@ -94,24 +94,29 @@ Future<pw.Document> inviteSheetDocument(InviteSheet s) async {
     creator: 'Steady (OpenWorks IT)',
   );
   doc.addPage(pw.MultiPage(
-    pageTheme: const pw.PageTheme(pageFormat: PdfPageFormat.a4, margin: pw.EdgeInsets.fromLTRB(50, 40, 50, 34)),
+    pageTheme: const pw.PageTheme(pageFormat: PdfPageFormat.a4, margin: pw.EdgeInsets.fromLTRB(50, 36, 50, 30)),
     footer: (_) => pw.Padding(
       padding: const pw.EdgeInsets.only(top: 10),
       child: pw.Text('OpenWorks IT makes Steady and runs the practice\'s Steady server. $kNotMedicalDevice', style: _small),
     ),
     build: (_) => [
       _header(logo, practice),
-      pw.SizedBox(height: 14),
-      pw.Text('Steady', style: pw.TextStyle(fontSize: 26, fontWeight: pw.FontWeight.bold, color: _brand)),
-      pw.SizedBox(height: 2),
-      pw.Text('Check-ins between your sessions', style: const pw.TextStyle(fontSize: 13, color: _ink2)),
-      pw.SizedBox(height: 10),
+      pw.SizedBox(height: 12),
+      pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+        pw.Text('Steady', style: pw.TextStyle(fontSize: 26, fontWeight: pw.FontWeight.bold, color: _brand)),
+        pw.SizedBox(width: 12),
+        pw.Padding(
+          padding: const pw.EdgeInsets.only(bottom: 4),
+          child: pw.Text('Check-ins between your sessions', style: const pw.TextStyle(fontSize: 13, color: _ink2)),
+        ),
+      ]),
+      pw.SizedBox(height: 8),
       pw.Text(
         '${_capital(s.clinician.trim().isEmpty ? practice : '${s.clinician.trim()} at $practice')} has invited you to use Steady. '
         'There\'s no rush: keep this page, think it over, and join when you\'re ready. Joining is your choice.',
         style: const pw.TextStyle(fontSize: 11, color: _ink, lineSpacing: 2.5),
       ),
-      pw.SizedBox(height: 14),
+      pw.SizedBox(height: 12),
       pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
         pw.Expanded(
           child: _section('What it\'s like', const [
@@ -143,11 +148,11 @@ Future<pw.Document> inviteSheetDocument(InviteSheet s) async {
 String _capital(String t) => t.isEmpty ? t : t[0].toUpperCase() + t.substring(1);
 
 pw.Widget _header(pw.MemoryImage logo, String practice) => pw.Container(
-      padding: const pw.EdgeInsets.only(bottom: 10),
+      padding: const pw.EdgeInsets.only(bottom: 8),
       decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: _line, width: 0.8))),
       child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
         pw.Container(
-          height: 42,
+          height: 38,
           constraints: const pw.BoxConstraints(maxWidth: 170),
           alignment: pw.Alignment.centerLeft,
           child: pw.Image(logo, fit: pw.BoxFit.contain),
@@ -171,7 +176,7 @@ pw.Widget _section(String title, List<String> items) => pw.Column(crossAxisAlign
       pw.SizedBox(height: 7),
       for (final t in items)
         pw.Padding(
-          padding: const pw.EdgeInsets.only(bottom: 5),
+          padding: const pw.EdgeInsets.only(bottom: 4),
           child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
             pw.SizedBox(width: 10, child: pw.Text('•', style: _body)),
             pw.Expanded(child: pw.Text(t, style: _body)),
@@ -201,12 +206,12 @@ pw.Widget _emergency(InviteSheet s) => pw.Container(
             children: [
               for (final l in s.crisisLines)
                 pw.TableRow(children: [
-                  pw.Padding(padding: const pw.EdgeInsets.only(top: 2, right: 8), child: pw.Text(l.label, style: _line9)),
+                  pw.Padding(padding: const pw.EdgeInsets.only(top: 1, right: 8), child: pw.Text(l.label, style: _line9)),
                   pw.Padding(
-                    padding: const pw.EdgeInsets.only(top: 2, right: 8),
+                    padding: const pw.EdgeInsets.only(top: 1, right: 8),
                     child: pw.Text(l.number, style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: _ink)),
                   ),
-                  pw.Padding(padding: const pw.EdgeInsets.only(top: 2), child: pw.Text(l.hours, style: _line9.copyWith(color: _ink2))),
+                  pw.Padding(padding: const pw.EdgeInsets.only(top: 1), child: pw.Text(l.hours, style: _line9.copyWith(color: _ink2))),
                 ]),
             ],
           ),
@@ -230,25 +235,25 @@ pw.Widget _step(int n, String text) => pw.Padding(
     );
 
 pw.Widget _join(InviteSheet s) => pw.Container(
-      padding: const pw.EdgeInsets.all(14),
+      padding: const pw.EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: pw.BoxDecoration(
         border: pw.Border.all(color: _brand, width: 1.2),
         borderRadius: pw.BorderRadius.circular(8),
       ),
       child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
         pw.Text('When you\'re ready to join', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: _brand)),
-        pw.SizedBox(height: 10),
+        pw.SizedBox(height: 8),
         pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
           pw.Column(children: [
             pw.BarcodeWidget(
               barcode: pw.Barcode.qrCode(errorCorrectLevel: pw.BarcodeQRCorrectionLevel.medium),
               data: inviteLink(s.serverUrl, s.code),
-              width: 128,
-              height: 128,
+              width: 120,
+              height: 120,
               drawText: false,
             ),
-            pw.SizedBox(height: 8),
-            pw.Text(s.code, style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: _ink, letterSpacing: 2)),
+            pw.SizedBox(height: 6),
+            pw.Text(s.code, style: pw.TextStyle(fontSize: 17, fontWeight: pw.FontWeight.bold, color: _ink, letterSpacing: 2)),
           ]),
           pw.SizedBox(width: 18),
           pw.Expanded(
@@ -265,10 +270,10 @@ pw.Widget _join(InviteSheet s) => pw.Container(
             ]),
           ),
         ]),
-        pw.SizedBox(height: 10),
+        pw.SizedBox(height: 8),
         pw.Text(
           'This code is just for you. It works once, until ${longDay(s.expires)}. If it runs out, ask your clinician for a new one.',
-          style: pw.TextStyle(fontSize: 9.8, fontWeight: pw.FontWeight.bold, color: _ink),
+          style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: _ink),
         ),
       ]),
     );
