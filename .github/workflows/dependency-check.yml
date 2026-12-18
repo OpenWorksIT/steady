@@ -3,7 +3,9 @@
 #   - OSV (osv.dev) for the app's Dart packages (app/pubspec.lock) and the Go modules of the push
 #     relay, the fleet view and the forum's sign-in bridge
 #   - Go's own database through govulncheck: for pusher/, fleet/ and community/signin/ it also
-#     says whether the vulnerable code is actually called; for PocketBase and Caddy it reads the
+#     says whether the vulnerable code is actually called, with the Go their Dockerfiles build
+#     with (not whatever Go the runner has, which can be a patch behind or ahead); for
+#     PocketBase and Caddy it reads the
 #     released binaries (the versions practice servers run: server/Dockerfile and
 #     deploy/docker-compose.yml)
 # Red when anything is found in Steady's own dependencies; a finding in the PocketBase or Caddy
@@ -33,9 +35,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: the Go the services are built with
+        id: go
+        run: |
+          # the standard library's fixes come with Go itself, so scan with the Go the push relay,
+          # the fleet view and the sign-in bridge ship with; they build with one Go, kept in step
+          v="$(sed -n 's/^FROM golang:\([0-9.]*\)-.*/\1/p' pusher/Dockerfile fleet/Dockerfile community/signin/Dockerfile | sort -u)"
+          if [ -z "$v" ] || [ "$(printf '%s\n' "$v" | wc -l)" -ne 1 ]; then
+            echo "::error::pusher/, fleet/ and community/signin/ should build with the same Go (FROM golang:X.Y.Z): $(echo $v)"
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Go $v"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: "1.27"
+          go-version: ${{ steps.go.outputs.version }}
       - name: install the scanners
         run: |
           go install "$OSV_SCANNER"
