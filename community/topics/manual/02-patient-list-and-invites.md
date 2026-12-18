@@ -34,9 +34,10 @@ Tap a patient's flags (or the ⓘ next to them) to see **Why [name] is here** an
    ![Invite a patient](images/16-psych-invite-name.webp)
 
 4. Show the patient the **Invite code** screen:
-   - With Steady installed on Android: they tap **Scan invite QR code** and point the camera at the QR code.
-   - Without the app: they scan the QR code with the phone's camera. Android phones get the download; iPhones open Steady in the browser, ready to join.
+   - With Steady installed: they tap **Scan invite QR code** and point the camera at the QR code.
+   - Without the app: they scan the QR code with the phone's camera, which takes them to Steady on Google Play or the App Store.
    - Or they type the code under the QR code.
+   - Want to think it over first? Tap **Page to print or email (PDF)** for a one-page handout to take home (see below).
 
    ![The invite QR code and code](images/17-psych-invite-qr.webp)
 
@@ -48,3 +49,11 @@ Tap a patient's flags (or the ⓘ next to them) to see **Why [name] is here** an
 
 - Each code works once and expires after seven days.
 - The patient agrees to the practice's consent statement when they join.
+
+### A page to take home
+
+Some patients want to think about it before they join. **Page to print or email (PDF)**, on the **Invite code** screen, makes one A4 page for them: what Steady is and what they would do in it, how their information is used, the crisis numbers, and their QR code and code with the steps to join. Print it, or attach it to an email.
+
+- It carries your name and the practice's, never the patient's: a page left lying around doesn't say who it was for.
+- The code on it is the same one-time code, and the page says when it expires. If it runs out before they join, create a new one with **Invite**.
+- The page is made on your device; nothing is sent anywhere until you print or send it.
