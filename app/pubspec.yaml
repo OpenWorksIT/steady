@@ -18,7 +18,7 @@ dependencies:
   # Keychain / Keystore storage for the session token (BSD-3)
   flutter_secure_storage: ^11.2.0
   # practice staff unlock the phone app with its screen lock (fingerprint, face, PIN)
-  local_auth: ^3.0.0
+  local_auth: ^3.0.4
   # Reads watch data from Health Connect / Apple Health (MIT)
   health: ^13.3.2
   # Invite QR codes: drawn for the clinician (BSD-3), scanned by the patient with ZXing (MIT, no Google services)
